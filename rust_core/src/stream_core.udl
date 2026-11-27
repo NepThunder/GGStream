@@ -1,0 +1,116 @@
+namespace stream_core {
+    [Throws=StreamError]
+    void start_dual_stream(StreamConfig config);
+
+    void stop_dual_stream();
+
+    void set_video_sequence_header(StreamTarget target, bytes sps, bytes pps);
+
+    void set_audio_sequence_header(bytes audio_specific_config);
+
+    void push_encoded_video_packet(
+        StreamTarget target,
+        bytes annex_b_data,
+        u32 timestamp_ms,
+        i32 composition_time_ms,
+        boolean is_keyframe
+    );
+
+    void push_encoded_audio_packet(
+        bytes raw_aac_data,
+        u32 timestamp_ms
+    );
+
+    boolean consume_keyframe_request(StreamTarget target);
+
+    DualStreamStats get_stream_stats();
+
+    DualCanvasLayout compute_dual_canvas_layout(
+        u32 game_width,
+        u32 game_height,
+        u32 camera_width,
+        u32 camera_height,
+        boolean include_facecam
+    );
+};
+
+[Error]
+enum StreamError {
+    "InvalidUrl",
+    "InvalidConfig",
+    "ConnectionFailed",
+    "AlreadyStreaming",
+};
+
+enum StreamTarget {
+    "YouTube",
+    "TikTok",
+};
+
+enum ConnectionState {
+    "Idle",
+    "Connecting",
+    "Live",
+    "Reconnecting",
+    "Failed",
+};
+
+dictionary StreamConfig {
+    string youtube_rtmp_url;
+    string youtube_stream_key;
+    u32 youtube_width;
+    u32 youtube_height;
+    u32 youtube_fps;
+    u32 youtube_video_bitrate_kbps;
+
+    string tiktok_rtmp_url;
+    string tiktok_stream_key;
+    u32 tiktok_width;
+    u32 tiktok_height;
+    u32 tiktok_fps;
+    u32 tiktok_video_bitrate_kbps;
+
+    u32 audio_bitrate_kbps;
+    u32 audio_sample_rate;
+};
+
+dictionary TargetStats {
+    ConnectionState state;
+    u64 bytes_sent;
+    u64 video_frames_sent;
+    u64 dropped_packets;
+    u32 reconnect_attempts;
+    u32 target_bitrate_kbps;
+    string last_error;
+};
+
+dictionary DualStreamStats {
+    boolean is_streaming;
+    u64 audio_frames_sent;
+    TargetStats youtube;
+    TargetStats tiktok;
+};
+
+dictionary NormalizedRect {
+    f32 x;
+    f32 y;
+    f32 width;
+    f32 height;
+};
+
+dictionary LayerQuad {
+    NormalizedRect viewport;
+    NormalizedRect uv_crop;
+    boolean blur;
+};
+
+dictionary CanvasPlan {
+    u32 output_width;
+    u32 output_height;
+    sequence<LayerQuad> layers;
+};
+
+dictionary DualCanvasLayout {
+    CanvasPlan youtube_landscape;
+    CanvasPlan tiktok_vertical;
+};
