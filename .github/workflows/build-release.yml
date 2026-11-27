@@ -21,14 +21,16 @@ jobs:
           java-version: "17"
           distribution: temurin
 
-      - name: Use preinstalled Android SDK and install NDK
+      - name: Use preinstalled Android SDK and install NDK + API 35
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           ls "$ANDROID_HOME/cmdline-tools" || true
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
           ls "$ANDROID_HOME/ndk/27.2.12479018" | head -5
+          ls "$ANDROID_HOME/platforms/android-35" | head -5
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
