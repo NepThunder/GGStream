@@ -16,7 +16,25 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val ks = rootProject.file("debug.keystore")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword =
+                    providers.gradleProperty("debugStorePassword").orElse("android").get()
+                keyAlias =
+                    providers.gradleProperty("debugKeyAlias").orElse("androiddebugkey").get()
+                keyPassword =
+                    providers.gradleProperty("debugKeyPassword").orElse("android").get()
+            }
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
