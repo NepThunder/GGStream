@@ -47,6 +47,7 @@ data class StreamUiState(
     val isStreaming: Boolean = false,
     val error: String? = null,
     val source: String = StreamService.SOURCE_SCREEN,
+    val quality: String = StreamService.QUALITY_720P60,
     val youtubeState: String = "Idle",
     val youtubeBytes: Long = 0,
     val audioFrames: Long = 0,
@@ -63,10 +64,20 @@ class StreamService : Service() {
         const val EXTRA_YOUTUBE_URL = "youtube_url"
         const val EXTRA_YOUTUBE_KEY = "youtube_key"
         const val EXTRA_SOURCE = "source"
+        const val EXTRA_QUALITY = "quality"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         const val SOURCE_SCREEN = "screen"
         const val SOURCE_CAMERA = "camera"
+        const val QUALITY_720P60 = "720p60"
+        const val QUALITY_1080P30 = "1080p30"
+
+        private data class Quality(val width: Int, val height: Int, val fps: Int, val bitrateKbps: Int, val label: String)
+
+        private fun qualityFor(name: String): Quality = when (name) {
+            QUALITY_1080P30 -> Quality(1920, 1080, 30, 10000, "1920×1080 @ 30fps")
+            else -> Quality(1280, 720, 60, 8000, "1280×720 @ 60fps")
+        }
 
         private const val CHANNEL_ID = "live_stream"
         private const val NOTIFICATION_ID = 1
@@ -126,6 +137,7 @@ class StreamService : Service() {
                 val youtubeUrl = intent.getStringExtra(EXTRA_YOUTUBE_URL).orEmpty()
                 val youtubeKey = intent.getStringExtra(EXTRA_YOUTUBE_KEY).orEmpty()
                 source = intent.getStringExtra(EXTRA_SOURCE) ?: SOURCE_SCREEN
+                val quality = intent.getStringExtra(EXTRA_QUALITY) ?: QUALITY_720P60
                 val fgsType = if (source == SOURCE_SCREEN) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -202,7 +214,7 @@ class StreamService : Service() {
                         return START_NOT_STICKY
                     }
                 }
-                scope.launch { startStreaming(youtubeUrl, youtubeKey) }
+                scope.launch { startStreaming(youtubeUrl, youtubeKey, quality) }
                 return START_STICKY
             }
             else -> return START_NOT_STICKY
@@ -211,8 +223,11 @@ class StreamService : Service() {
 
     private fun startStreaming(
         youtubeUrl: String,
-        youtubeKey: String
+        youtubeKey: String,
+        qualityName: String
     ) {
+        val quality = qualityFor(qualityName)
+        updateState { it.copy(quality = qualityName) }
         try {
             if (!libLoaded) {
                 try {
@@ -241,7 +256,7 @@ class StreamService : Service() {
             audioFormatAtMs = -1
             prevYoutubeState = null
             val youtubeVideo = VideoEncoder(
-                width = 1280, height = 720, fps = 60, bitrateKbps = 8000,
+                width = quality.width, height = quality.height, fps = quality.fps, bitrateKbps = quality.bitrateKbps,
                 onOutput = { data, ptsUs, isKeyframe ->
                     try {
                         if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
@@ -304,10 +319,10 @@ class StreamService : Service() {
             val config = StreamConfig(
                 youtubeRtmpUrl = youtubeUrl,
                 youtubeStreamKey = youtubeKey,
-                youtubeWidth = 1280u,
-                youtubeHeight = 720u,
-                youtubeFps = 60u,
-                youtubeVideoBitrateKbps = 8000u,
+                youtubeWidth = quality.width.toUInt(),
+                youtubeHeight = quality.height.toUInt(),
+                youtubeFps = quality.fps.toUInt(),
+                youtubeVideoBitrateKbps = quality.bitrateKbps.toUInt(),
                 tiktokRtmpUrl = "",
                 tiktokStreamKey = "",
                 tiktokWidth = 0u,
@@ -337,7 +352,7 @@ class StreamService : Service() {
                 virtualDisplay = try {
                     projection.createVirtualDisplay(
                         "LiveStream",
-                        1280, 720, dpi,
+                        quality.width, quality.height, dpi,
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                         youtubeVideo.surface, null, null
                     )

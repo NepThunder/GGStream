@@ -83,6 +83,17 @@ class MainActivity : ComponentActivity() {
     private var permissionsGranted by mutableStateOf(false)
     private var pendingYoutubeUrl = ""
     private var pendingYoutubeKey = ""
+    private var pendingQuality = StreamService.QUALITY_720P60
+
+    private val prefs by lazy { getSharedPreferences("stream_prefs", MODE_PRIVATE) }
+
+    private fun savedStreamKey(): String = prefs.getString("youtube_key", "") ?: ""
+    private fun savedQuality(): String =
+        prefs.getString("quality", StreamService.QUALITY_720P60) ?: StreamService.QUALITY_720P60
+
+    private fun saveStreamSettings(key: String, quality: String) {
+        prefs.edit().putString("youtube_key", key).putString("quality", quality).apply()
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -96,6 +107,7 @@ class MainActivity : ComponentActivity() {
                 youtubeUrl = pendingYoutubeUrl,
                 youtubeKey = pendingYoutubeKey,
                 source = StreamService.SOURCE_SCREEN,
+                quality = pendingQuality,
                 resultCode = result.resultCode,
                 resultData = result.data
             )
@@ -121,11 +133,15 @@ class MainActivity : ComponentActivity() {
                 ) {
                     LiveStreamScreen(
                         permissionsGranted = permissionsGranted,
+                        initialYoutubeKey = savedStreamKey(),
+                        initialQuality = savedQuality(),
                         onRequestPermissions = { requestPermissionsIfNeeded() },
-                        onStart = { youtubeUrl, youtubeKey, source ->
+                        onStart = { youtubeUrl, youtubeKey, source, quality ->
+                            saveStreamSettings(youtubeKey, quality)
                             if (source == StreamService.SOURCE_SCREEN) {
                                 pendingYoutubeUrl = youtubeUrl
                                 pendingYoutubeKey = youtubeKey
+                                pendingQuality = quality
                                 val manager = getSystemService(
                                     Context.MEDIA_PROJECTION_SERVICE
                                 ) as MediaProjectionManager
@@ -134,7 +150,8 @@ class MainActivity : ComponentActivity() {
                                 startStreamService(
                                     youtubeUrl = youtubeUrl,
                                     youtubeKey = youtubeKey,
-                                    source = StreamService.SOURCE_CAMERA
+                                    source = StreamService.SOURCE_CAMERA,
+                                    quality = quality
                                 )
                             }
                         },
@@ -154,6 +171,7 @@ class MainActivity : ComponentActivity() {
         youtubeUrl: String,
         youtubeKey: String,
         source: String,
+        quality: String = StreamService.QUALITY_720P60,
         resultCode: Int = 0,
         resultData: Intent? = null
     ) {
@@ -162,6 +180,7 @@ class MainActivity : ComponentActivity() {
             putExtra(StreamService.EXTRA_YOUTUBE_URL, youtubeUrl)
             putExtra(StreamService.EXTRA_YOUTUBE_KEY, youtubeKey)
             putExtra(StreamService.EXTRA_SOURCE, source)
+            putExtra(StreamService.EXTRA_QUALITY, quality)
             if (source == StreamService.SOURCE_SCREEN) {
                 putExtra(StreamService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(StreamService.EXTRA_RESULT_DATA, resultData)
@@ -304,16 +323,20 @@ private fun StreamField(
 @Composable
 fun LiveStreamScreen(
     permissionsGranted: Boolean,
+    initialYoutubeKey: String = "",
+    initialQuality: String = StreamService.QUALITY_720P60,
     onRequestPermissions: () -> Unit,
-    onStart: (String, String, String) -> Unit,
+    onStart: (String, String, String, String) -> Unit,
     onStop: () -> Unit
 ) {
     val state by StreamService.state.collectAsState()
     var youtubeUrl by remember { mutableStateOf("rtmp://a.rtmp.youtube.com/live2") }
-    var youtubeKey by remember { mutableStateOf("") }
+    var youtubeKey by remember { mutableStateOf(initialYoutubeKey) }
     var source by remember { mutableStateOf(StreamService.SOURCE_SCREEN) }
+    var quality by remember { mutableStateOf(initialQuality) }
     val live = state.isStreaming
     val liveSource = state.source
+    val qualityLabel = if (state.quality == StreamService.QUALITY_1080P30) "1920×1080 @ 30fps" else "1280×720 @ 60fps"
 
     Column(
         modifier = Modifier
@@ -378,9 +401,9 @@ fun LiveStreamScreen(
                 Text(
                     text = if (live) {
                         if (liveSource == StreamService.SOURCE_SCREEN) {
-                            "Streaming your screen to YouTube · 1280×720 @ 30fps"
+                            "Streaming your screen to YouTube · $qualityLabel"
                         } else {
-                            "Streaming to YouTube · 1280×720 @ 30fps"
+                            "Streaming to YouTube · $qualityLabel"
                         }
                     } else if (source == StreamService.SOURCE_SCREEN) {
                         "Your screen will be captured — start your game after going live."
@@ -437,6 +460,38 @@ fun LiveStreamScreen(
                     }
                 }
             }
+        }
+
+        if (!live) {
+            Column {
+                Text(
+                    text = "Quality",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(CardBg, RoundedCornerShape(14.dp))
+                        .padding(4.dp)
+                ) {
+                    SourceOption(
+                        label = "720p60 · 8 Mbps",
+                        selected = quality == StreamService.QUALITY_720P60,
+                        onClick = { quality = StreamService.QUALITY_720P60 },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SourceOption(
+                        label = "1080p30 · 10 Mbps",
+                        selected = quality == StreamService.QUALITY_1080P30,
+                        onClick = { quality = StreamService.QUALITY_1080P30 },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
         }
 
         if (!live) {
@@ -519,7 +574,7 @@ fun LiveStreamScreen(
             )
         } else {
             Button(
-                onClick = { onStart(youtubeUrl, youtubeKey, source) },
+                onClick = { onStart(youtubeUrl, youtubeKey, source, quality) },
                 enabled = youtubeKey.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,
