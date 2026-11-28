@@ -5,6 +5,8 @@ pub mod rtmp_publisher;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use bytes::Bytes;
+
 use rtmp_publisher::{
     run_publisher_worker, DisconnectRingBuffer, EndpointConfig, OutboundFlvPacket,
     ParsedRtmpEndpoint, PublisherMetrics,
@@ -116,6 +118,8 @@ is_streaming: AtomicBool,
 }
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static ACTIVE_STREAM: Mutex<Option<Arc<ActiveDualStream>>> = Mutex::new(None);
+static PENDING_AVC_SEQ: Mutex<Option<Bytes>> = Mutex::new(None);
+static PENDING_AAC_SEQ: Mutex<Option<Bytes>> = Mutex::new(None);
 fn runtime() -> &'static Runtime {
 RUNTIME.get_or_init(|| {
 Builder::new_multi_thread()
@@ -186,6 +190,12 @@ let mut yt_handle: Option<TargetHandle> = None;
 let mut yt_init_rx: Option<oneshot::Receiver<Result<(), String>>> = None;
 if let Some(endpoint) = yt_endpoint {
 let metrics = Arc::new(PublisherMetrics::new(config.youtube_video_bitrate_kbps));
+if let Some(avc) = PENDING_AVC_SEQ.lock().unwrap().clone() {
+*metrics.video_seq_header.write().unwrap() = Some(avc);
+}
+if let Some(aac) = PENDING_AAC_SEQ.lock().unwrap().clone() {
+*metrics.audio_seq_header.write().unwrap() = Some(aac);
+}
 let ring = Arc::new(DisconnectRingBuffer::new(Arc::clone(
 &metrics.dropped_packets,
 )));
@@ -221,6 +231,12 @@ let mut tt_handle: Option<TargetHandle> = None;
 let mut tt_init_rx: Option<oneshot::Receiver<Result<(), String>>> = None;
 if let Some(endpoint) = tt_endpoint {
 let metrics = Arc::new(PublisherMetrics::new(config.tiktok_video_bitrate_kbps));
+if let Some(avc) = PENDING_AVC_SEQ.lock().unwrap().clone() {
+*metrics.video_seq_header.write().unwrap() = Some(avc);
+}
+if let Some(aac) = PENDING_AAC_SEQ.lock().unwrap().clone() {
+*metrics.audio_seq_header.write().unwrap() = Some(aac);
+}
 let ring = Arc::new(DisconnectRingBuffer::new(Arc::clone(
 &metrics.dropped_packets,
 )));
@@ -306,6 +322,7 @@ pub fn set_video_sequence_header(target: StreamTarget, sps: Vec<u8>, pps: Vec<u8
 let Some(avc_seq) = flv_muxer::build_avc_sequence_header(&sps, &pps) else {
 return;
 };
+*PENDING_AVC_SEQ.lock().unwrap() = Some(avc_seq.clone());
 let guard = ACTIVE_STREAM.lock().unwrap();
 if let Some(active) = guard.as_ref() {
 let metrics = match target {
@@ -321,6 +338,7 @@ pub fn set_audio_sequence_header(audio_specific_config: Vec<u8>) {
 let Some(aac_seq) = flv_muxer::build_aac_sequence_header(&audio_specific_config) else {
 return;
 };
+*PENDING_AAC_SEQ.lock().unwrap() = Some(aac_seq.clone());
 let guard = ACTIVE_STREAM.lock().unwrap();
 if let Some(active) = guard.as_ref() {
 if let Some(h) = &active.youtube {
