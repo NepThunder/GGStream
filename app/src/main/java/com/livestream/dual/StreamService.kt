@@ -243,7 +243,7 @@ class StreamService : Service() {
             audioFormatAtMs = -1
             prevYoutubeState = null
             val youtubeVideo = VideoEncoder(
-                width = 1920, height = 1080, fps = 60, bitrateKbps = 10000,
+                width = 1280, height = 720, fps = 60, bitrateKbps = 8000,
                 onOutput = { data, ptsUs, isKeyframe ->
                     try {
                         if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
@@ -310,10 +310,10 @@ class StreamService : Service() {
             val config = StreamConfig(
                 youtubeRtmpUrl = youtubeUrl,
                 youtubeStreamKey = youtubeKey,
-                youtubeWidth = 1920u,
-                youtubeHeight = 1080u,
+                youtubeWidth = 1280u,
+                youtubeHeight = 720u,
                 youtubeFps = 60u,
-                youtubeVideoBitrateKbps = 10000u,
+                youtubeVideoBitrateKbps = 8000u,
                 tiktokRtmpUrl = "",
                 tiktokStreamKey = "",
                 tiktokWidth = 0u,
@@ -343,7 +343,7 @@ class StreamService : Service() {
                 virtualDisplay = try {
                     projection.createVirtualDisplay(
                         "LiveStream",
-                        1920, 1080, dpi,
+                        1280, 720, dpi,
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                         youtubeVideo.surface, null, null
                     )
@@ -386,7 +386,6 @@ class StreamService : Service() {
 
             statsJob = scope.launch {
                 var lastDiagAtMs = 0L
-                var lastForcedKeyframeAtMs = 0L
                 while (isActive && running.get()) {
                     try {
                         val stats = getStreamStats()
@@ -407,10 +406,6 @@ class StreamService : Service() {
                             )
                         }
                         val now = SystemClock.elapsedRealtime()
-                        if (now - lastForcedKeyframeAtMs >= 2000) {
-                            lastForcedKeyframeAtMs = now
-                            youtubeEncoder?.requestSyncFrame()
-                        }
                         if (now - lastDiagAtMs >= 5000) {
                             lastDiagAtMs = now
                             Log.i("StreamService", "DIAG yt=$ytState bytes=${stats.youtube.bytesSent} vPushed=${videoFramesPushed.get()} vSent=${stats.youtube.videoFramesSent} aPushed=${audioFramesPushed.get()} aSent=${stats.audioFramesSent} dropped=${stats.youtube.droppedPackets} reconnects=${stats.youtube.reconnectAttempts} err='${stats.youtube.lastError}' vBaseUs=$videoPtsBaseUs aBaseUs=$audioPtsBaseUs")
