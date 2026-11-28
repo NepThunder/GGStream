@@ -243,7 +243,7 @@ class StreamService : Service() {
             audioFormatAtMs = -1
             prevYoutubeState = null
             val youtubeVideo = VideoEncoder(
-                width = 1280, height = 720, fps = 60, bitrateKbps = 4500,
+                width = 1280, height = 720, fps = 60, bitrateKbps = 8000,
                 onOutput = { data, ptsUs, isKeyframe ->
                     try {
                         if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
@@ -313,7 +313,7 @@ class StreamService : Service() {
                 youtubeWidth = 1280u,
                 youtubeHeight = 720u,
                 youtubeFps = 60u,
-                youtubeVideoBitrateKbps = 4500u,
+                youtubeVideoBitrateKbps = 8000u,
                 tiktokRtmpUrl = "",
                 tiktokStreamKey = "",
                 tiktokWidth = 0u,
