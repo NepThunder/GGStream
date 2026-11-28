@@ -86,6 +86,10 @@ class StreamService : Service() {
     private var audioThread: Thread? = null
     @Volatile
     private var audioRunning = false
+    @Volatile
+    private var videoPtsBaseUs: Long = -1L
+    @Volatile
+    private var audioPtsBaseUs: Long = -1L
     private var statsJob: Job? = null
     private var keyframeJob: Job? = null
     private var libLoaded = false
@@ -214,13 +218,17 @@ class StreamService : Service() {
                 }
                 libLoaded = true
             }
+            videoPtsBaseUs = -1L
+            audioPtsBaseUs = -1L
             val youtubeVideo = VideoEncoder(
                 width = 1280, height = 720, fps = 30, bitrateKbps = 4500,
                 onOutput = { data, ptsUs, isKeyframe ->
                     try {
+                        if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
+                        val relMs = ((ptsUs - videoPtsBaseUs) / 1000).coerceAtLeast(0)
                         pushEncodedVideoPacket(
                             StreamTarget.YOU_TUBE, data,
-                            (ptsUs / 1000).toUInt(), 0, isKeyframe
+                            relMs.toUInt(), 0, isKeyframe
                         )
                     } catch (_: Exception) {
                     }
@@ -236,7 +244,9 @@ class StreamService : Service() {
                 sampleRate = 44100, bitrateKbps = 128,
                 onOutput = { data, ptsUs ->
                     try {
-                        pushEncodedAudioPacket(data, (ptsUs / 1000).toUInt())
+                        if (audioPtsBaseUs < 0) audioPtsBaseUs = ptsUs
+                        val relMs = ((ptsUs - audioPtsBaseUs) / 1000).coerceAtLeast(0)
+                        pushEncodedAudioPacket(data, relMs.toUInt())
                     } catch (_: Exception) {
                     }
                 },
