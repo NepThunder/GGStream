@@ -411,8 +411,8 @@ metadata.video_frame_rate = Some(cfg.fps as f32);
 metadata.video_bitrate_kbps = Some(cfg.video_bitrate_kbps);
 metadata.audio_bitrate_kbps = Some(cfg.audio_bitrate_kbps);
 metadata.audio_sample_rate = Some(cfg.audio_sample_rate);
-metadata.audio_channels = Some(2);
-metadata.audio_is_stereo = Some(true);
+metadata.audio_channels = Some(1);
+metadata.audio_is_stereo = Some(false);
 metadata.encoder = Some("DualStreamRustCore/0.1".to_string());
 if let Ok(ClientSessionResult::OutboundResponse(pkt)) = session.publish_metadata(&metadata) {
 stream
