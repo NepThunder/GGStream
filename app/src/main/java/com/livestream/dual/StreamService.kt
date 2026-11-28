@@ -116,48 +116,24 @@ class StreamService : Service() {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                 }
-                if (source == SOURCE_SCREEN) {
-                    val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
-                    val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                val resultData: Intent? = if (source == SOURCE_SCREEN) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
                     } else {
                         @Suppress("DEPRECATION")
                         intent.getParcelableExtra(EXTRA_RESULT_DATA)
                     }
-                    if (resultData == null) {
-                        updateState {
-                            it.copy(
-                                isStreaming = false,
-                                error = "Screen capture permission was not granted."
-                            )
-                        }
-                        stopSelf()
-                        return START_NOT_STICKY
+                } else null
+                if (source == SOURCE_SCREEN && resultData == null) {
+                    updateState {
+                        it.copy(
+                            isStreaming = false,
+                            error = "Screen capture permission was not granted."
+                        )
                     }
-                    try {
-                        val manager =
-                            getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                        val projection = manager.getMediaProjection(resultCode, resultData)
-                        mediaProjection = projection
-                        projection.registerCallback(object : MediaProjection.Callback() {
-                            override fun onStop() {
-                                if (running.get()) {
-                                    stopStreaming()
-                                    stopSelf()
-                                }
-                            }
-                        }, null)
-                    } catch (e: Exception) {
-                        updateState {
-                            it.copy(
-                                isStreaming = false,
-                                error = "Could not start screen capture: ${e.message}"
-                            )
-                        }
-                        Log.e("StreamService", "getMediaProjection failed", e)
-                        stopSelf()
-                        return START_NOT_STICKY
-                    }
+                    stopSelf()
+                    return START_NOT_STICKY
                 }
                 try {
                     startForeground(
@@ -181,6 +157,33 @@ class StreamService : Service() {
                     Log.e("StreamService", "startForeground failed", e)
                     stopSelf()
                     return START_NOT_STICKY
+                }
+                if (source == SOURCE_SCREEN) {
+                    try {
+                        val manager =
+                            getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                        val projection = manager.getMediaProjection(resultCode, resultData!!)
+                        mediaProjection = projection
+                        projection.registerCallback(object : MediaProjection.Callback() {
+                            override fun onStop() {
+                                if (running.get()) {
+                                    stopStreaming()
+                                    stopSelf()
+                                }
+                            }
+                        }, null)
+                    } catch (e: Exception) {
+                        updateState {
+                            it.copy(
+                                isStreaming = false,
+                                error = "Could not start screen capture: ${e.message}"
+                            )
+                        }
+                        Log.e("StreamService", "getMediaProjection failed", e)
+                        stopStreaming()
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
                 }
                 scope.launch { startStreaming(youtubeUrl, youtubeKey) }
                 return START_STICKY
