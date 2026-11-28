@@ -8,9 +8,13 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -40,6 +44,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 data class StreamUiState(
     val isStreaming: Boolean = false,
     val error: String? = null,
+    val source: String = StreamService.SOURCE_SCREEN,
     val youtubeState: String = "Idle",
     val youtubeBytes: Long = 0,
     val audioFrames: Long = 0
@@ -51,6 +56,11 @@ class StreamService : Service() {
         const val ACTION_STOP = "com.livestream.dual.ACTION_STOP"
         const val EXTRA_YOUTUBE_URL = "youtube_url"
         const val EXTRA_YOUTUBE_KEY = "youtube_key"
+        const val EXTRA_SOURCE = "source"
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_RESULT_DATA = "result_data"
+        const val SOURCE_SCREEN = "screen"
+        const val SOURCE_CAMERA = "camera"
 
         private const val CHANNEL_ID = "live_stream"
         private const val NOTIFICATION_ID = 1
@@ -69,6 +79,9 @@ class StreamService : Service() {
     private var youtubeEncoder: VideoEncoder? = null
     private var audioEncoder: AudioEncoder? = null
     private var camera: CameraCapture? = null
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var source: String = SOURCE_SCREEN
     private var audioRecord: AudioRecord? = null
     private var audioThread: Thread? = null
     @Volatile
@@ -95,12 +108,62 @@ class StreamService : Service() {
                 if (running.get()) return START_STICKY
                 val youtubeUrl = intent.getStringExtra(EXTRA_YOUTUBE_URL).orEmpty()
                 val youtubeKey = intent.getStringExtra(EXTRA_YOUTUBE_KEY).orEmpty()
+                source = intent.getStringExtra(EXTRA_SOURCE) ?: SOURCE_SCREEN
+                val fgsType = if (source == SOURCE_SCREEN) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                }
+                if (source == SOURCE_SCREEN) {
+                    val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                    val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(EXTRA_RESULT_DATA)
+                    }
+                    if (resultData == null) {
+                        updateState {
+                            it.copy(
+                                isStreaming = false,
+                                error = "Screen capture permission was not granted."
+                            )
+                        }
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
+                    try {
+                        val manager =
+                            getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                        val projection = manager.getMediaProjection(resultCode, resultData)
+                        mediaProjection = projection
+                        projection.registerCallback(object : MediaProjection.Callback() {
+                            override fun onStop() {
+                                if (running.get()) {
+                                    stopStreaming()
+                                    stopSelf()
+                                }
+                            }
+                        }, null)
+                    } catch (e: Exception) {
+                        updateState {
+                            it.copy(
+                                isStreaming = false,
+                                error = "Could not start screen capture: ${e.message}"
+                            )
+                        }
+                        Log.e("StreamService", "getMediaProjection failed", e)
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
+                }
                 try {
                     startForeground(
                         NOTIFICATION_ID,
                         buildNotification("Starting live stream…"),
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                        fgsType
                     )
                 } catch (e: SecurityException) {
                     updateState {
@@ -207,17 +270,60 @@ class StreamService : Service() {
             )
             startDualStream(config)
 
-            val capture = CameraCapture(this)
-            camera = capture
-            capture.start(listOf(youtubeVideo.surface)) { message ->
-                updateState { it.copy(error = message) }
-                Log.e("StreamService", "camera: $message")
+            if (source == SOURCE_SCREEN) {
+                val projection = mediaProjection
+                if (projection == null) {
+                    updateState {
+                        it.copy(isStreaming = false, error = "Screen capture is not available.")
+                    }
+                    stopStreaming()
+                    stopSelf()
+                    return
+                }
+                val dpi = resources.displayMetrics.densityDpi
+                virtualDisplay = try {
+                    projection.createVirtualDisplay(
+                        "LiveStream",
+                        1280, 720, dpi,
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                        youtubeVideo.surface, null, null
+                    )
+                } catch (e: Exception) {
+                    updateState {
+                        it.copy(
+                            isStreaming = false,
+                            error = "Could not capture the screen: ${e.message}"
+                        )
+                    }
+                    Log.e("StreamService", "createVirtualDisplay failed", e)
+                    stopStreaming()
+                    stopSelf()
+                    return
+                }
+                if (virtualDisplay == null) {
+                    updateState {
+                        it.copy(isStreaming = false, error = "Could not capture the screen.")
+                    }
+                    stopStreaming()
+                    stopSelf()
+                    return
+                }
+            } else {
+                val capture = CameraCapture(this)
+                camera = capture
+                capture.start(listOf(youtubeVideo.surface)) { message ->
+                    updateState { it.copy(error = message) }
+                    Log.e("StreamService", "camera: $message")
+                }
             }
 
             startAudioCapture()
             running.set(true)
-            updateState { it.copy(isStreaming = true, error = null) }
-            updateNotification("Live — streaming to YouTube")
+            updateState { it.copy(isStreaming = true, error = null, source = source) }
+            updateNotification(
+                if (source == SOURCE_SCREEN) "Live — streaming your screen to YouTube"
+                else "Live — streaming to YouTube"
+            )
 
             statsJob = scope.launch {
                 while (isActive && running.get()) {
@@ -316,6 +422,16 @@ class StreamService : Service() {
         statsJob = null
         keyframeJob = null
         audioRunning = false
+        try {
+            virtualDisplay?.release()
+        } catch (_: Exception) {
+        }
+        virtualDisplay = null
+        try {
+            mediaProjection?.stop()
+        } catch (_: Exception) {
+        }
+        mediaProjection = null
         try {
             audioRecord?.stop()
         } catch (_: Exception) {

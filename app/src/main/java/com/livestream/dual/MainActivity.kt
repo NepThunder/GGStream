@@ -1,8 +1,11 @@
 package com.livestream.dual
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,6 +17,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -76,10 +81,33 @@ private val AppColors = darkColorScheme(
 
 class MainActivity : ComponentActivity() {
     private var permissionsGranted by mutableStateOf(false)
+    private var pendingYoutubeUrl = ""
+    private var pendingYoutubeKey = ""
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { checkPermissions() }
+
+    private val screenCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            startStreamService(
+                youtubeUrl = pendingYoutubeUrl,
+                youtubeKey = pendingYoutubeKey,
+                source = StreamService.SOURCE_SCREEN,
+                resultCode = result.resultCode,
+                resultData = result.data
+            )
+        } else {
+            StreamService.updateState {
+                it.copy(
+                    isStreaming = false,
+                    error = "Screen capture permission was denied. Tap Go live to try again."
+                )
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,13 +122,21 @@ class MainActivity : ComponentActivity() {
                     LiveStreamScreen(
                         permissionsGranted = permissionsGranted,
                         onRequestPermissions = { requestPermissionsIfNeeded() },
-                        onStart = { youtubeUrl, youtubeKey ->
-                            val intent = Intent(this, StreamService::class.java).apply {
-                                action = StreamService.ACTION_START
-                                putExtra(StreamService.EXTRA_YOUTUBE_URL, youtubeUrl)
-                                putExtra(StreamService.EXTRA_YOUTUBE_KEY, youtubeKey)
+                        onStart = { youtubeUrl, youtubeKey, source ->
+                            if (source == StreamService.SOURCE_SCREEN) {
+                                pendingYoutubeUrl = youtubeUrl
+                                pendingYoutubeKey = youtubeKey
+                                val manager = getSystemService(
+                                    Context.MEDIA_PROJECTION_SERVICE
+                                ) as MediaProjectionManager
+                                screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+                            } else {
+                                startStreamService(
+                                    youtubeUrl = youtubeUrl,
+                                    youtubeKey = youtubeKey,
+                                    source = StreamService.SOURCE_CAMERA
+                                )
                             }
-                            ContextCompat.startForegroundService(this, intent)
                         },
                         onStop = {
                             val intent = Intent(this, StreamService::class.java).apply {
@@ -112,6 +148,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun startStreamService(
+        youtubeUrl: String,
+        youtubeKey: String,
+        source: String,
+        resultCode: Int = 0,
+        resultData: Intent? = null
+    ) {
+        val intent = Intent(this, StreamService::class.java).apply {
+            action = StreamService.ACTION_START
+            putExtra(StreamService.EXTRA_YOUTUBE_URL, youtubeUrl)
+            putExtra(StreamService.EXTRA_YOUTUBE_KEY, youtubeKey)
+            putExtra(StreamService.EXTRA_SOURCE, source)
+            if (source == StreamService.SOURCE_SCREEN) {
+                putExtra(StreamService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(StreamService.EXTRA_RESULT_DATA, resultData)
+            }
+        }
+        ContextCompat.startForegroundService(this, intent)
     }
 
     override fun onResume() {
@@ -180,6 +236,33 @@ private fun StatItem(label: String, value: String, modifier: Modifier = Modifier
 }
 
 @Composable
+private fun SourceOption(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .background(
+                if (selected) AccentRed else Color.Transparent,
+                RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) Color.White else TextSecondary,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
 private fun StreamField(
     value: String,
     onValueChange: (String) -> Unit,
@@ -222,13 +305,15 @@ private fun StreamField(
 fun LiveStreamScreen(
     permissionsGranted: Boolean,
     onRequestPermissions: () -> Unit,
-    onStart: (String, String) -> Unit,
+    onStart: (String, String, String) -> Unit,
     onStop: () -> Unit
 ) {
     val state by StreamService.state.collectAsState()
     var youtubeUrl by remember { mutableStateOf("rtmp://a.rtmp.youtube.com/live2") }
     var youtubeKey by remember { mutableStateOf("") }
+    var source by remember { mutableStateOf(StreamService.SOURCE_SCREEN) }
     val live = state.isStreaming
+    val liveSource = state.source
 
     Column(
         modifier = Modifier
@@ -291,8 +376,17 @@ fun LiveStreamScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (live) "Streaming to YouTube · 1280×720 @ 30fps"
-                    else "Camera + mic will stream to your YouTube channel.",
+                    text = if (live) {
+                        if (liveSource == StreamService.SOURCE_SCREEN) {
+                            "Streaming your screen to YouTube · 1280×720 @ 30fps"
+                        } else {
+                            "Streaming to YouTube · 1280×720 @ 30fps"
+                        }
+                    } else if (source == StreamService.SOURCE_SCREEN) {
+                        "Your screen will be captured — start your game after going live."
+                    } else {
+                        "Camera + mic will stream to your YouTube channel."
+                    },
                     fontSize = 13.sp,
                     color = TextSecondary
                 )
@@ -315,6 +409,37 @@ fun LiveStreamScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                }
+            }
+        }
+
+        if (!live) {
+            Column {
+                Text(
+                    text = "Source",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(CardBg, RoundedCornerShape(14.dp))
+                        .padding(4.dp)
+                ) {
+                    SourceOption(
+                        label = "Game (screen)",
+                        selected = source == StreamService.SOURCE_SCREEN,
+                        onClick = { source = StreamService.SOURCE_SCREEN },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SourceOption(
+                        label = "Camera",
+                        selected = source == StreamService.SOURCE_CAMERA,
+                        onClick = { source = StreamService.SOURCE_CAMERA },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -368,7 +493,7 @@ fun LiveStreamScreen(
             )
         } else {
             Button(
-                onClick = { onStart(youtubeUrl, youtubeKey) },
+                onClick = { onStart(youtubeUrl, youtubeKey, source) },
                 enabled = youtubeKey.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,

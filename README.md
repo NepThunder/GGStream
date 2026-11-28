@@ -1,10 +1,10 @@
 # Live Stream — stream to YouTube (TikTok + dual later)
 
-Android app that streams the camera (with mic audio) to YouTube over
-RTMP. The streaming core is Rust (`rust_core/`), exposed to Kotlin
-through UniFFI, and the Android app captures the camera, encodes it
-once (landscape for YouTube), and pushes the encoded packets to the
-Rust core.
+Android app that streams to YouTube over RTMP. The streaming core is
+Rust (`rust_core/`), exposed to Kotlin through UniFFI. The video
+source is either the phone screen (MediaProjection, for game
+streaming) or the front camera, encoded once (landscape for YouTube),
+with mic audio, and the encoded packets are pushed to the Rust core.
 
 A target is enabled by giving it an RTMP URL and stream key; a target
 with an empty URL/key is simply not started. So single-platform
@@ -17,8 +17,9 @@ encoder — the core already supports it.
 - `rust_core/` — Rust streaming core (RTMP via `rml_rtmp`, UniFFI interface
   in `src/stream_core.udl`). Builds to `libuniffi_stream_core.so`.
 - `app/` — Android app (Kotlin + Compose). `MainActivity` is the UI,
-  `StreamService` is the foreground service that drives the camera,
-  the H.264/AAC encoders, and the Rust core.
+  `StreamService` is the foreground service that drives the video
+  source (screen capture via MediaProjection, or the camera), the
+  H.264/AAC encoders, and the Rust core.
 - `.github/workflows/build-release.yml` — CI: builds the Rust core for
   arm64-v8a, builds the debug APK, uploads it as an artifact, and
   creates a `test-build-N` GitHub Release with the APK attached.
@@ -28,11 +29,15 @@ encoder — the core already supports it.
 - YouTube: 1280x720 @ 30fps, 4500 kbps (landscape)
 - Audio: AAC 128 kbps, 44.1 kHz, mono
 
-Enter the YouTube RTMP URL and stream key in the app, then tap Start.
-The app needs Camera and Microphone permission. TikTok (720x1280
-@ 30fps, 3500 kbps) and dual-streaming to both at once are planned
-later — the Rust core already handles them when a second target is
-enabled.
+Pick a source — Game (screen) or Camera — enter the YouTube RTMP
+URL and stream key, then tap Go live. For the screen source Android
+asks once for screen-capture consent ("Start now"); the stream then
+captures whatever is on the screen, so start the game after going
+live. If the user stops sharing from the system notification, the
+stream stops. The app needs Camera and Microphone permission.
+TikTok (720x1280 @ 30fps, 3500 kbps) and dual-streaming to both at
+once are planned later — the Rust core already handles them when a
+second target is enabled.
 
 ## Building
 
