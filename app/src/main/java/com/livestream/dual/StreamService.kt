@@ -17,6 +17,7 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,7 @@ import uniffi.stream_core.setVideoSequenceHeader
 import uniffi.stream_core.startDualStream
 import uniffi.stream_core.stopDualStream
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 data class StreamUiState(
     val isStreaming: Boolean = false,
@@ -47,7 +49,11 @@ data class StreamUiState(
     val source: String = StreamService.SOURCE_SCREEN,
     val youtubeState: String = "Idle",
     val youtubeBytes: Long = 0,
-    val audioFrames: Long = 0
+    val audioFrames: Long = 0,
+    val youtubeVideoFrames: Long = 0,
+    val youtubeDropped: Long = 0,
+    val youtubeReconnects: Long = 0,
+    val youtubeLastError: String = ""
 )
 
 class StreamService : Service() {
@@ -93,6 +99,13 @@ class StreamService : Service() {
     private var statsJob: Job? = null
     private var keyframeJob: Job? = null
     private var libLoaded = false
+    private val videoFramesPushed = AtomicLong(0)
+    private val audioFramesPushed = AtomicLong(0)
+    private var streamStartedAtMs: Long = 0
+    private var dualStreamReadyAtMs: Long = -1
+    private var videoFormatAtMs: Long = -1
+    private var audioFormatAtMs: Long = -1
+    private var prevYoutubeState: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -220,23 +233,38 @@ class StreamService : Service() {
             }
             videoPtsBaseUs = -1L
             audioPtsBaseUs = -1L
+            videoFramesPushed.set(0)
+            audioFramesPushed.set(0)
+            streamStartedAtMs = SystemClock.elapsedRealtime()
+            dualStreamReadyAtMs = -1
+            videoFormatAtMs = -1
+            audioFormatAtMs = -1
+            prevYoutubeState = null
             val youtubeVideo = VideoEncoder(
                 width = 1280, height = 720, fps = 30, bitrateKbps = 4500,
                 onOutput = { data, ptsUs, isKeyframe ->
                     try {
                         if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
                         val relMs = ((ptsUs - videoPtsBaseUs) / 1000).coerceAtLeast(0)
+                        val n = videoFramesPushed.incrementAndGet()
+                        if (n == 1L || n % 300L == 0L) {
+                            Log.i("StreamService", "video frame #$n rawPtsUs=$ptsUs baseUs=$videoPtsBaseUs relMs=$relMs bytes=${data.size} keyframe=$isKeyframe")
+                        }
                         pushEncodedVideoPacket(
                             StreamTarget.YOU_TUBE, data,
                             relMs.toUInt(), 0, isKeyframe
                         )
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        Log.e("StreamService", "push video packet failed", e)
                     }
                 },
                 onFormatChanged = { sps, pps ->
                     try {
+                        videoFormatAtMs = SystemClock.elapsedRealtime()
+                        Log.i("StreamService", "video seq header SPS=${sps.size} PPS=${pps.size} at +${videoFormatAtMs - streamStartedAtMs}ms rtmpReady=${dualStreamReadyAtMs >= 0}")
                         setVideoSequenceHeader(StreamTarget.YOU_TUBE, sps, pps)
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        Log.e("StreamService", "set video seq header failed", e)
                     }
                 }
             )
@@ -246,14 +274,22 @@ class StreamService : Service() {
                     try {
                         if (audioPtsBaseUs < 0) audioPtsBaseUs = ptsUs
                         val relMs = ((ptsUs - audioPtsBaseUs) / 1000).coerceAtLeast(0)
+                        val n = audioFramesPushed.incrementAndGet()
+                        if (n == 1L || n % 1000L == 0L) {
+                            Log.i("StreamService", "audio frame #$n rawPtsUs=$ptsUs baseUs=$audioPtsBaseUs relMs=$relMs bytes=${data.size}")
+                        }
                         pushEncodedAudioPacket(data, relMs.toUInt())
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        Log.e("StreamService", "push audio packet failed", e)
                     }
                 },
                 onFormatChanged = { asc ->
                     try {
+                        audioFormatAtMs = SystemClock.elapsedRealtime()
+                        Log.i("StreamService", "audio seq header ASC=${asc.size} at +${audioFormatAtMs - streamStartedAtMs}ms rtmpReady=${dualStreamReadyAtMs >= 0}")
                         setAudioSequenceHeader(asc)
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        Log.e("StreamService", "set audio seq header failed", e)
                     }
                 }
             )
@@ -282,6 +318,10 @@ class StreamService : Service() {
                 audioSampleRate = 44100u
             )
             startDualStream(config)
+            dualStreamReadyAtMs = SystemClock.elapsedRealtime()
+            val videoFmt = if (videoFormatAtMs < 0) "not yet" else "+${videoFormatAtMs - streamStartedAtMs}ms"
+            val audioFmt = if (audioFormatAtMs < 0) "not yet" else "+${audioFormatAtMs - streamStartedAtMs}ms"
+            Log.i("StreamService", "RTMP connected in ${dualStreamReadyAtMs - streamStartedAtMs}ms videoFormatAt=$videoFmt audioFormatAt=$audioFmt")
 
             if (source == SOURCE_SCREEN) {
                 val projection = mediaProjection
@@ -339,15 +379,30 @@ class StreamService : Service() {
             )
 
             statsJob = scope.launch {
+                var lastDiagAtMs = 0L
                 while (isActive && running.get()) {
                     try {
                         val stats = getStreamStats()
+                        val ytState = stats.youtube.state.name
+                        if (ytState != prevYoutubeState) {
+                            Log.i("StreamService", "youtube state ${prevYoutubeState ?: "none"} -> $ytState lastError='${stats.youtube.lastError}'")
+                            prevYoutubeState = ytState
+                        }
                         updateState {
                             it.copy(
-                                youtubeState = stats.youtube.state.name,
+                                youtubeState = ytState,
                                 youtubeBytes = stats.youtube.bytesSent.toLong(),
-                                audioFrames = stats.audioFramesSent.toLong()
+                                audioFrames = stats.audioFramesSent.toLong(),
+                                youtubeVideoFrames = stats.youtube.videoFramesSent.toLong(),
+                                youtubeDropped = stats.youtube.droppedPackets.toLong(),
+                                youtubeReconnects = stats.youtube.reconnectAttempts.toLong(),
+                                youtubeLastError = stats.youtube.lastError
                             )
+                        }
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastDiagAtMs >= 5000) {
+                            lastDiagAtMs = now
+                            Log.i("StreamService", "DIAG yt=$ytState bytes=${stats.youtube.bytesSent} vPushed=${videoFramesPushed.get()} vSent=${stats.youtube.videoFramesSent} aPushed=${audioFramesPushed.get()} aSent=${stats.audioFramesSent} dropped=${stats.youtube.droppedPackets} reconnects=${stats.youtube.reconnectAttempts} err='${stats.youtube.lastError}' vBaseUs=$videoPtsBaseUs aBaseUs=$audioPtsBaseUs")
                         }
                     } catch (_: Exception) {
                     }

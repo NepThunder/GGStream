@@ -409,6 +409,32 @@ fun LiveStreamScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    Spacer(Modifier.height(12.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        StatItem(
+                            label = "Video frames",
+                            value = state.youtubeVideoFrames.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatItem(
+                            label = "Dropped",
+                            value = state.youtubeDropped.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatItem(
+                            label = "Reconnects",
+                            value = state.youtubeReconnects.toString(),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (state.youtubeLastError.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = state.youtubeLastError,
+                            fontSize = 12.sp,
+                            color = AccentRed
+                        )
+                    }
                 }
             }
         }
