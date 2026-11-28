@@ -94,7 +94,6 @@ class StreamService : Service() {
     private var audioRunning = false
     @Volatile
     private var videoPtsBaseUs: Long = -1L
-    private var lastVideoPushRelMs: Long = -1L
     @Volatile
     private var audioPtsBaseUs: Long = -1L
     private var statsJob: Job? = null
@@ -233,7 +232,6 @@ class StreamService : Service() {
                 libLoaded = true
             }
             videoPtsBaseUs = -1L
-            lastVideoPushRelMs = -1L
             audioPtsBaseUs = -1L
             videoFramesPushed.set(0)
             audioFramesPushed.set(0)
@@ -248,18 +246,14 @@ class StreamService : Service() {
                     try {
                         if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
                         val relMs = ((ptsUs - videoPtsBaseUs) / 1000).coerceAtLeast(0)
-                        val drop = !isKeyframe && lastVideoPushRelMs >= 0 && relMs - lastVideoPushRelMs < 16
-                        if (!drop) {
-                            lastVideoPushRelMs = relMs
-                            val n = videoFramesPushed.incrementAndGet()
-                            if (n == 1L || n % 300L == 0L || isKeyframe) {
-                                Log.i("StreamService", "video frame #$n rawPtsUs=$ptsUs baseUs=$videoPtsBaseUs relMs=$relMs bytes=${data.size} keyframe=$isKeyframe")
-                            }
-                            pushEncodedVideoPacket(
-                                StreamTarget.YOU_TUBE, data,
-                                relMs.toUInt(), 0, isKeyframe
-                            )
+                        val n = videoFramesPushed.incrementAndGet()
+                        if (n == 1L || n % 300L == 0L || isKeyframe) {
+                            Log.i("StreamService", "video frame #$n rawPtsUs=$ptsUs baseUs=$videoPtsBaseUs relMs=$relMs bytes=${data.size} keyframe=$isKeyframe")
                         }
+                        pushEncodedVideoPacket(
+                            StreamTarget.YOU_TUBE, data,
+                            relMs.toUInt(), 0, isKeyframe
+                        )
                     } catch (e: Exception) {
                         Log.e("StreamService", "push video packet failed", e)
                     }
@@ -416,9 +410,12 @@ class StreamService : Service() {
                 }
             }
             keyframeJob = scope.launch {
+                var rustKeyframeRequests = 0L
                 while (isActive && running.get()) {
                     try {
                         if (consumeKeyframeRequest(StreamTarget.YOU_TUBE)) {
+                            rustKeyframeRequests++
+                            Log.i("StreamService", "keyframe requested by Rust core #$rustKeyframeRequests at +${SystemClock.elapsedRealtime() - streamStartedAtMs}ms")
                             youtubeEncoder?.requestSyncFrame()
                         }
                     } catch (_: Exception) {
