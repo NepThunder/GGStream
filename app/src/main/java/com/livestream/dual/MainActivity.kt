@@ -75,12 +75,15 @@ private val AppColors = darkColorScheme(
 )
 
 class MainActivity : ComponentActivity() {
+    private var permissionsGranted by mutableStateOf(false)
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> }
+    ) { checkPermissions() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        checkPermissions()
         requestPermissionsIfNeeded()
         setContent {
             MaterialTheme(colorScheme = AppColors) {
@@ -89,6 +92,8 @@ class MainActivity : ComponentActivity() {
                     color = Bg
                 ) {
                     LiveStreamScreen(
+                        permissionsGranted = permissionsGranted,
+                        onRequestPermissions = { requestPermissionsIfNeeded() },
                         onStart = { youtubeUrl, youtubeKey ->
                             val intent = Intent(this, StreamService::class.java).apply {
                                 action = StreamService.ACTION_START
@@ -107,6 +112,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        checkPermissions()
+    }
+
+    private fun checkPermissions() {
+        permissionsGranted =
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
     }
 
     private fun requestPermissionsIfNeeded() {
@@ -202,6 +220,8 @@ private fun StreamField(
 
 @Composable
 fun LiveStreamScreen(
+    permissionsGranted: Boolean,
+    onRequestPermissions: () -> Unit,
     onStart: (String, String) -> Unit,
     onStop: () -> Unit
 ) {
@@ -327,6 +347,25 @@ fun LiveStreamScreen(
             ) {
                 Text("Stop streaming", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
+        } else if (!permissionsGranted) {
+            Button(
+                onClick = onRequestPermissions,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AccentRed,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+            ) {
+                Text("Allow camera & microphone", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Text(
+                text = "Camera and microphone access is needed to stream.",
+                fontSize = 13.sp,
+                color = TextSecondary
+            )
         } else {
             Button(
                 onClick = { onStart(youtubeUrl, youtubeKey) },

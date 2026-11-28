@@ -67,14 +67,22 @@ class VideoEncoder(
                 continue
             }
             if (index < 0) continue
-            val buffer = codec.getOutputBuffer(index)
-            val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
-            val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_SYNC_FRAME) != 0
-            if (buffer != null && info.size > 0 && !isConfig) {
-                val data = toBytes(buffer, info.offset, info.size)
-                onOutput(toAnnexB(data), info.presentationTimeUs, isKeyframe)
+            try {
+                val buffer = codec.getOutputBuffer(index)
+                val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_SYNC_FRAME) != 0
+                if (buffer != null && info.size > 0 && !isConfig) {
+                    val data = toBytes(buffer, info.offset, info.size)
+                    onOutput(toAnnexB(data), info.presentationTimeUs, isKeyframe)
+                }
+            } catch (_: Exception) {
+                break
+            } finally {
+                try {
+                    codec.releaseOutputBuffer(index, false)
+                } catch (_: Exception) {
+                }
             }
-            codec.releaseOutputBuffer(index, false)
         }
     }
 

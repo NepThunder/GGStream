@@ -37,20 +37,26 @@ class AudioEncoder(
 
     fun encode(pcm: ByteArray, ptsUs: Long) {
         val codec = codec ?: return
-        val index = try {
-            codec.dequeueInputBuffer(10_000)
-        } catch (_: Exception) {
-            return
+        var offset = 0
+        while (offset < pcm.size) {
+            val index = try {
+                codec.dequeueInputBuffer(10_000)
+            } catch (_: Exception) {
+                return
+            }
+            if (index < 0) return
+            val buffer = codec.getInputBuffer(index)
+            if (buffer == null) {
+                codec.queueInputBuffer(index, 0, 0, ptsUs, 0)
+                return
+            }
+            buffer.clear()
+            val chunk = minOf(buffer.remaining(), pcm.size - offset)
+            buffer.put(pcm, offset, chunk)
+            val chunkPtsUs = ptsUs + (offset / 2) * 1_000_000L / sampleRate
+            codec.queueInputBuffer(index, 0, chunk, chunkPtsUs, 0)
+            offset += chunk
         }
-        if (index < 0) return
-        val buffer = codec.getInputBuffer(index)
-        if (buffer == null) {
-            codec.queueInputBuffer(index, 0, 0, ptsUs, 0)
-            return
-        }
-        buffer.clear()
-        buffer.put(pcm)
-        codec.queueInputBuffer(index, 0, pcm.size, ptsUs, 0)
     }
 
     private fun drainLoop() {
@@ -73,16 +79,24 @@ class AudioEncoder(
                 continue
             }
             if (index < 0) continue
-            val buffer = codec.getOutputBuffer(index)
-            if (buffer != null && info.size > 0) {
-                val dup = buffer.duplicate()
-                dup.position(info.offset)
-                dup.limit(info.offset + info.size)
-                val data = ByteArray(info.size)
-                dup.get(data)
-                onOutput(data, info.presentationTimeUs)
+            try {
+                val buffer = codec.getOutputBuffer(index)
+                if (buffer != null && info.size > 0) {
+                    val dup = buffer.duplicate()
+                    dup.position(info.offset)
+                    dup.limit(info.offset + info.size)
+                    val data = ByteArray(info.size)
+                    dup.get(data)
+                    onOutput(data, info.presentationTimeUs)
+                }
+            } catch (_: Exception) {
+                break
+            } finally {
+                try {
+                    codec.releaseOutputBuffer(index, false)
+                } catch (_: Exception) {
+                }
             }
-            codec.releaseOutputBuffer(index, false)
         }
     }
 

@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -94,7 +95,30 @@ class StreamService : Service() {
                 if (running.get()) return START_STICKY
                 val youtubeUrl = intent.getStringExtra(EXTRA_YOUTUBE_URL).orEmpty()
                 val youtubeKey = intent.getStringExtra(EXTRA_YOUTUBE_KEY).orEmpty()
-                startForeground(NOTIFICATION_ID, buildNotification("Starting live stream…"))
+                try {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        buildNotification("Starting live stream…"),
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    )
+                } catch (e: SecurityException) {
+                    updateState {
+                        it.copy(
+                            isStreaming = false,
+                            error = "Could not start live stream: ${e.message}. " +
+                                "Allow the camera and microphone permissions, then try again."
+                        )
+                    }
+                    Log.e("StreamService", "startForeground failed", e)
+                    stopSelf()
+                    return START_NOT_STICKY
+                } catch (e: Exception) {
+                    updateState { it.copy(isStreaming = false, error = e.message ?: e.toString()) }
+                    Log.e("StreamService", "startForeground failed", e)
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 scope.launch { startStreaming(youtubeUrl, youtubeKey) }
                 return START_STICKY
             }
@@ -108,7 +132,20 @@ class StreamService : Service() {
     ) {
         try {
             if (!libLoaded) {
-                System.loadLibrary("uniffi_stream_core")
+                try {
+                    System.loadLibrary("uniffi_stream_core")
+                } catch (e: UnsatisfiedLinkError) {
+                    updateState {
+                        it.copy(
+                            isStreaming = false,
+                            error = "Native streaming library failed to load: ${e.message}"
+                        )
+                    }
+                    Log.e("StreamService", "native load failed", e)
+                    stopStreaming()
+                    stopSelf()
+                    return
+                }
                 libLoaded = true
             }
             val youtubeVideo = VideoEncoder(
@@ -215,6 +252,11 @@ class StreamService : Service() {
             stopStreaming()
             stopSelf()
         } catch (e: Exception) {
+            updateState { it.copy(isStreaming = false, error = e.message ?: e.toString()) }
+            Log.e("StreamService", "start failed", e)
+            stopStreaming()
+            stopSelf()
+        } catch (e: Throwable) {
             updateState { it.copy(isStreaming = false, error = e.message ?: e.toString()) }
             Log.e("StreamService", "start failed", e)
             stopStreaming()
