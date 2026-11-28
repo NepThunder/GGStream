@@ -243,7 +243,7 @@ class StreamService : Service() {
             audioFormatAtMs = -1
             prevYoutubeState = null
             val youtubeVideo = VideoEncoder(
-                width = 1280, height = 720, fps = 60, bitrateKbps = 8000,
+                width = 1920, height = 1080, fps = 60, bitrateKbps = 10000,
                 onOutput = { data, ptsUs, isKeyframe ->
                     try {
                         if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
@@ -275,7 +275,7 @@ class StreamService : Service() {
                 }
             )
             val audio = AudioEncoder(
-                sampleRate = 44100, bitrateKbps = 128,
+                sampleRate = 44100, bitrateKbps = 160,
                 onOutput = { data, ptsUs ->
                     try {
                         if (audioPtsBaseUs < 0) audioPtsBaseUs = ptsUs
@@ -310,17 +310,17 @@ class StreamService : Service() {
             val config = StreamConfig(
                 youtubeRtmpUrl = youtubeUrl,
                 youtubeStreamKey = youtubeKey,
-                youtubeWidth = 1280u,
-                youtubeHeight = 720u,
+                youtubeWidth = 1920u,
+                youtubeHeight = 1080u,
                 youtubeFps = 60u,
-                youtubeVideoBitrateKbps = 8000u,
+                youtubeVideoBitrateKbps = 10000u,
                 tiktokRtmpUrl = "",
                 tiktokStreamKey = "",
                 tiktokWidth = 0u,
                 tiktokHeight = 0u,
                 tiktokFps = 0u,
                 tiktokVideoBitrateKbps = 0u,
-                audioBitrateKbps = 128u,
+                audioBitrateKbps = 160u,
                 audioSampleRate = 44100u
             )
             startDualStream(config)
@@ -343,7 +343,7 @@ class StreamService : Service() {
                 virtualDisplay = try {
                     projection.createVirtualDisplay(
                         "LiveStream",
-                        1280, 720, dpi,
+                        1920, 1080, dpi,
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                         youtubeVideo.surface, null, null
                     )
