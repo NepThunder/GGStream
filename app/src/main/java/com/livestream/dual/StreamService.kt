@@ -248,18 +248,18 @@ class StreamService : Service() {
                     try {
                         if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
                         val relMs = ((ptsUs - videoPtsBaseUs) / 1000).coerceAtLeast(0)
-                        if (!isKeyframe && lastVideoPushRelMs >= 0 && relMs - lastVideoPushRelMs < 16) {
-                            return@onOutput
+                        val drop = !isKeyframe && lastVideoPushRelMs >= 0 && relMs - lastVideoPushRelMs < 16
+                        if (!drop) {
+                            lastVideoPushRelMs = relMs
+                            val n = videoFramesPushed.incrementAndGet()
+                            if (n == 1L || n % 300L == 0L || isKeyframe) {
+                                Log.i("StreamService", "video frame #$n rawPtsUs=$ptsUs baseUs=$videoPtsBaseUs relMs=$relMs bytes=${data.size} keyframe=$isKeyframe")
+                            }
+                            pushEncodedVideoPacket(
+                                StreamTarget.YOU_TUBE, data,
+                                relMs.toUInt(), 0, isKeyframe
+                            )
                         }
-                        lastVideoPushRelMs = relMs
-                        val n = videoFramesPushed.incrementAndGet()
-                        if (n == 1L || n % 300L == 0L || isKeyframe) {
-                            Log.i("StreamService", "video frame #$n rawPtsUs=$ptsUs baseUs=$videoPtsBaseUs relMs=$relMs bytes=${data.size} keyframe=$isKeyframe")
-                        }
-                        pushEncodedVideoPacket(
-                            StreamTarget.YOU_TUBE, data,
-                            relMs.toUInt(), 0, isKeyframe
-                        )
                     } catch (e: Exception) {
                         Log.e("StreamService", "push video packet failed", e)
                     }
