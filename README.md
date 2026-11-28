@@ -1,10 +1,16 @@
-# Live Stream — dual-stream to YouTube + TikTok
+# Live Stream — stream to YouTube (TikTok + dual later)
 
-Android app that streams the camera (with mic audio) to YouTube and TikTok
-at the same time, over RTMP. The streaming core is Rust (`rust_core/`),
-exposed to Kotlin through UniFFI, and the Android app captures the camera,
-encodes it twice (landscape for YouTube, vertical for TikTok), and pushes
-the encoded packets to the Rust core.
+Android app that streams the camera (with mic audio) to YouTube over
+RTMP. The streaming core is Rust (`rust_core/`), exposed to Kotlin
+through UniFFI, and the Android app captures the camera, encodes it
+once (landscape for YouTube), and pushes the encoded packets to the
+Rust core.
+
+A target is enabled by giving it an RTMP URL and stream key; a target
+with an empty URL/key is simply not started. So single-platform
+streaming costs one encoder, and TikTok + dual-streaming (both at
+once) can be added later by passing the TikTok URL/key and a second
+encoder — the core already supports it.
 
 ## Layout
 
@@ -17,14 +23,16 @@ the encoded packets to the Rust core.
   arm64-v8a, builds the debug APK, uploads it as an artifact, and
   creates a `test-build-N` GitHub Release with the APK attached.
 
-## Stream settings (v1)
+## Stream settings (v1 — YouTube only)
 
 - YouTube: 1280x720 @ 30fps, 4500 kbps (landscape)
-- TikTok: 720x1280 @ 30fps, 3500 kbps (vertical)
 - Audio: AAC 128 kbps, 44.1 kHz, mono
 
-Enter the RTMP URL and stream key for each platform in the app, then
-tap Start. The app needs Camera and Microphone permission.
+Enter the YouTube RTMP URL and stream key in the app, then tap Start.
+The app needs Camera and Microphone permission. TikTok (720x1280
+@ 30fps, 3500 kbps) and dual-streaming to both at once are planned
+later — the Rust core already handles them when a second target is
+enabled.
 
 ## Building
 

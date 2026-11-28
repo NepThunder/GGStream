@@ -40,9 +40,7 @@ data class StreamUiState(
     val isStreaming: Boolean = false,
     val error: String? = null,
     val youtubeState: String = "Idle",
-    val tiktokState: String = "Idle",
     val youtubeBytes: Long = 0,
-    val tiktokBytes: Long = 0,
     val audioFrames: Long = 0
 )
 
@@ -52,8 +50,6 @@ class StreamService : Service() {
         const val ACTION_STOP = "com.livestream.dual.ACTION_STOP"
         const val EXTRA_YOUTUBE_URL = "youtube_url"
         const val EXTRA_YOUTUBE_KEY = "youtube_key"
-        const val EXTRA_TIKTOK_URL = "tiktok_url"
-        const val EXTRA_TIKTOK_KEY = "tiktok_key"
 
         private const val CHANNEL_ID = "live_stream"
         private const val NOTIFICATION_ID = 1
@@ -70,7 +66,6 @@ class StreamService : Service() {
     private val scope = CoroutineScope(Dispatchers.IO + scopeJob)
     private val running = AtomicBoolean(false)
     private var youtubeEncoder: VideoEncoder? = null
-    private var tiktokEncoder: VideoEncoder? = null
     private var audioEncoder: AudioEncoder? = null
     private var camera: CameraCapture? = null
     private var audioRecord: AudioRecord? = null
@@ -99,10 +94,8 @@ class StreamService : Service() {
                 if (running.get()) return START_STICKY
                 val youtubeUrl = intent.getStringExtra(EXTRA_YOUTUBE_URL).orEmpty()
                 val youtubeKey = intent.getStringExtra(EXTRA_YOUTUBE_KEY).orEmpty()
-                val tiktokUrl = intent.getStringExtra(EXTRA_TIKTOK_URL).orEmpty()
-                val tiktokKey = intent.getStringExtra(EXTRA_TIKTOK_KEY).orEmpty()
                 startForeground(NOTIFICATION_ID, buildNotification("Starting live stream…"))
-                scope.launch { startStreaming(youtubeUrl, youtubeKey, tiktokUrl, tiktokKey) }
+                scope.launch { startStreaming(youtubeUrl, youtubeKey) }
                 return START_STICKY
             }
             else -> return START_NOT_STICKY
@@ -111,9 +104,7 @@ class StreamService : Service() {
 
     private fun startStreaming(
         youtubeUrl: String,
-        youtubeKey: String,
-        tiktokUrl: String,
-        tiktokKey: String
+        youtubeKey: String
     ) {
         try {
             if (!libLoaded) {
@@ -138,24 +129,6 @@ class StreamService : Service() {
                     }
                 }
             )
-            val tiktokVideo = VideoEncoder(
-                width = 720, height = 1280, fps = 30, bitrateKbps = 3500,
-                onOutput = { data, ptsUs, isKeyframe ->
-                    try {
-                        pushEncodedVideoPacket(
-                            StreamTarget.TIK_TOK, data,
-                            (ptsUs / 1000).toUInt(), 0, isKeyframe
-                        )
-                    } catch (_: Exception) {
-                    }
-                },
-                onFormatChanged = { sps, pps ->
-                    try {
-                        setVideoSequenceHeader(StreamTarget.TIK_TOK, sps, pps)
-                    } catch (_: Exception) {
-                    }
-                }
-            )
             val audio = AudioEncoder(
                 sampleRate = 44100, bitrateKbps = 128,
                 onOutput = { data, ptsUs ->
@@ -172,14 +145,11 @@ class StreamService : Service() {
                 }
             )
             youtubeVideo.configure()
-            tiktokVideo.configure()
             audio.configure()
             youtubeEncoder = youtubeVideo
-            tiktokEncoder = tiktokVideo
             audioEncoder = audio
 
             youtubeVideo.start()
-            tiktokVideo.start()
             audio.start()
 
             val config = StreamConfig(
@@ -189,12 +159,12 @@ class StreamService : Service() {
                 youtubeHeight = 720u,
                 youtubeFps = 30u,
                 youtubeVideoBitrateKbps = 4500u,
-                tiktokRtmpUrl = tiktokUrl,
-                tiktokStreamKey = tiktokKey,
-                tiktokWidth = 720u,
-                tiktokHeight = 1280u,
-                tiktokFps = 30u,
-                tiktokVideoBitrateKbps = 3500u,
+                tiktokRtmpUrl = "",
+                tiktokStreamKey = "",
+                tiktokWidth = 0u,
+                tiktokHeight = 0u,
+                tiktokFps = 0u,
+                tiktokVideoBitrateKbps = 0u,
                 audioBitrateKbps = 128u,
                 audioSampleRate = 44100u
             )
@@ -202,7 +172,7 @@ class StreamService : Service() {
 
             val capture = CameraCapture(this)
             camera = capture
-            capture.start(listOf(youtubeVideo.surface, tiktokVideo.surface)) { message ->
+            capture.start(listOf(youtubeVideo.surface)) { message ->
                 updateState { it.copy(error = message) }
                 Log.e("StreamService", "camera: $message")
             }
@@ -210,7 +180,7 @@ class StreamService : Service() {
             startAudioCapture()
             running.set(true)
             updateState { it.copy(isStreaming = true, error = null) }
-            updateNotification("Live — streaming to YouTube and TikTok")
+            updateNotification("Live — streaming to YouTube")
 
             statsJob = scope.launch {
                 while (isActive && running.get()) {
@@ -219,9 +189,7 @@ class StreamService : Service() {
                         updateState {
                             it.copy(
                                 youtubeState = stats.youtube.state.name,
-                                tiktokState = stats.tiktok.state.name,
                                 youtubeBytes = stats.youtube.bytesSent.toLong(),
-                                tiktokBytes = stats.tiktok.bytesSent.toLong(),
                                 audioFrames = stats.audioFramesSent.toLong()
                             )
                         }
@@ -235,9 +203,6 @@ class StreamService : Service() {
                     try {
                         if (consumeKeyframeRequest(StreamTarget.YOU_TUBE)) {
                             youtubeEncoder?.requestSyncFrame()
-                        }
-                        if (consumeKeyframeRequest(StreamTarget.TIK_TOK)) {
-                            tiktokEncoder?.requestSyncFrame()
                         }
                     } catch (_: Exception) {
                     }
@@ -333,15 +298,10 @@ class StreamService : Service() {
         } catch (_: Exception) {
         }
         try {
-            tiktokEncoder?.stop()
-        } catch (_: Exception) {
-        }
-        try {
             audioEncoder?.stop()
         } catch (_: Exception) {
         }
         youtubeEncoder = null
-        tiktokEncoder = null
         audioEncoder = null
         try {
             stopDualStream()
