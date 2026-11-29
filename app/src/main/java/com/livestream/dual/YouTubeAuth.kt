@@ -45,7 +45,7 @@ object YouTubeAuth {
 
     sealed class TokenResult {
         data class Ok(val token: String) : TokenResult()
-        data class NeedsConsent(val intent: Intent) : TokenResult()
+        data class NeedsConsent(val intent: Intent?) : TokenResult()
         data class Error(val message: String) : TokenResult()
     }
 

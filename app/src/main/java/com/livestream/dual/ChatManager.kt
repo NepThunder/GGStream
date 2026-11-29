@@ -53,6 +53,11 @@ object ChatManager {
                                 _consentIntent.value = null
                             }
                             is YouTubeAuth.TokenResult.NeedsConsent -> {
+                                if (r.intent == null) {
+                                    _status.value = "YouTube sign-in needs approval — open the app to reconnect."
+                                    delay(30000)
+                                    continue
+                                }
                                 _status.value = "YouTube sign-in needs approval — open the app to reconnect."
                                 _consentIntent.value = r.intent
                                 delay(30000)
