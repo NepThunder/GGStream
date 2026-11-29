@@ -121,6 +121,11 @@ class MainActivity : ComponentActivity() {
 
     private fun saveChatEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("chat_overlay_enabled", enabled).apply()
+        val intent = Intent(this, StreamService::class.java).apply {
+            action = StreamService.ACTION_SET_CHAT_ENABLED
+            putExtra(StreamService.EXTRA_CHAT_ENABLED, enabled)
+        }
+        startService(intent)
     }
 
     private fun refreshChatState() {

@@ -65,6 +65,8 @@ class StreamService : Service() {
         const val ACTION_START = "com.livestream.dual.ACTION_START"
         const val ACTION_STOP = "com.livestream.dual.ACTION_STOP"
         const val ACTION_SHOW_CHAT = "com.livestream.dual.ACTION_SHOW_CHAT"
+        const val ACTION_SET_CHAT_ENABLED = "com.livestream.dual.ACTION_SET_CHAT_ENABLED"
+        const val EXTRA_CHAT_ENABLED = "chat_enabled"
         const val EXTRA_YOUTUBE_URL = "youtube_url"
         const val EXTRA_YOUTUBE_KEY = "youtube_key"
         const val EXTRA_SOURCE = "source"
@@ -162,6 +164,15 @@ class StreamService : Service() {
             }
             ACTION_SHOW_CHAT -> {
                 showChatOverlay()
+                return START_STICKY
+            }
+            ACTION_SET_CHAT_ENABLED -> {
+                if (!running.get()) { stopSelf(); return START_NOT_STICKY }
+                if (intent.getBooleanExtra(EXTRA_CHAT_ENABLED, true)) {
+                    startChatIfEnabled()
+                } else {
+                    stopChat()
+                }
                 return START_STICKY
             }
             ACTION_START -> {
@@ -584,6 +595,7 @@ class StreamService : Service() {
     private fun stopChat() {
         chatAvailable = false
         ChatManager.stop()
+        updateNotification("Live")
         Handler(Looper.getMainLooper()).post {
             try {
                 chatOverlay?.hide()
