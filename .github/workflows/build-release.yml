@@ -61,6 +61,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v3
 
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace -PdebugStorePassword="${{ secrets.DEBUG_KEYSTORE_PASSWORD || 'android' }}" -PdebugKeyAlias="${{ secrets.DEBUG_KEY_ALIAS || 'androiddebugkey' }}" -PdebugKeyPassword="${{ secrets.DEBUG_KEY_PASSWORD || 'android' }}"
 

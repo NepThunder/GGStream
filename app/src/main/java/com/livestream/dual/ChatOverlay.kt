@@ -80,12 +80,6 @@ class ChatOverlay(private val context: Context) {
     val isShowing: Boolean get() = root != null
     val isMinimized: Boolean get() = bubbleView != null
 
-    private fun computeFullHeightPx(dm: android.util.DisplayMetrics): Int {
-        val screenHeightDp = dm.heightPixels / dm.density
-        val topDp = 80
-        return (minOf(460, (screenHeightDp - topDp - 16).toInt()) * dm.density).toInt()
-    }
-
     private fun adjustHeightForKeyboard(source: String) {
         if (isDragging) return
         val p2 = params
@@ -95,17 +89,10 @@ class ChatOverlay(private val context: Context) {
             r.getWindowVisibleDisplayFrame(rect)
             val dm2 = context.resources.displayMetrics
             val screenH = dm2.heightPixels
-            val minH = (120 * dm2.density).toInt()
-            val margin = (8 * dm2.density).toInt()
-            val keyboardH = screenH - rect.bottom
-            fullHeightPx = computeFullHeightPx(dm2)
-            val targetH = if (keyboardH > (100 * dm2.density).toInt()) {
-                (rect.bottom - p2.y - margin).coerceAtLeast(minH)
-            } else {
-                fullHeightPx
-            }
+            fullHeightPx = computeFullHeightPx(screenH, dm2.density)
+            val targetH = computeTargetHeight(rect.bottom, screenH, p2.y, fullHeightPx, dm2.density)
             if (p2.height != targetH) {
-                Log.i("ChatOverlay", "$source resizing ${p2.height} -> $targetH (visibleBottom=${rect.bottom} keyboardH=$keyboardH)")
+                Log.i("ChatOverlay", "$source resizing ${p2.height} -> $targetH (visibleBottom=${rect.bottom} keyboardH=${screenH - rect.bottom})")
                 p2.height = targetH
                 try { windowManager.updateViewLayout(r, p2) } catch (_: Exception) {}
             }
@@ -116,11 +103,9 @@ class ChatOverlay(private val context: Context) {
         hideBubble()
         if (root != null) return
         val dm = context.resources.displayMetrics
-        val screenHeightDp = dm.heightPixels / dm.density
         val screenWidthDp = dm.widthPixels / dm.density
-        val topDp = 80
         val widthPx = (minOf(340, (screenWidthDp - 32).toInt()) * dm.density).toInt()
-        val heightPx = (minOf(460, (screenHeightDp - topDp - 16).toInt()) * dm.density).toInt()
+        val heightPx = computeFullHeightPx(dm.heightPixels, dm.density)
         val p = WindowManager.LayoutParams(
             widthPx,
             heightPx,
@@ -470,8 +455,11 @@ class ChatOverlay(private val context: Context) {
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        p.x = startParamX - (event.rawX - startX).toInt()
-                        p.y = startParamY + (event.rawY - startY).toInt()
+                        val (newX, newY) = computeDragPosition(
+                            startParamX, startParamY, startX, startY, event.rawX, event.rawY
+                        )
+                        p.x = newX
+                        p.y = newY
                         try {
                             windowManager.updateViewLayout(root, p)
                         } catch (_: Exception) {
