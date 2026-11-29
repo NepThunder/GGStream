@@ -16,15 +16,21 @@ fun computeFullHeightPx(screenHeightPx: Int, density: Float): Int {
  * Target overlay height in px.
  * keyboardH = screenH - visibleBottom. If the keyboard is open (taller than 100dp),
  * the overlay shrinks so its bottom (the input row) sits just above the keyboard.
- * Otherwise it restores to full height. Never smaller than 120dp, and never taller
- * than fullHeightPx (while the keyboard is animating open, the visible bottom can
- * still be high enough that the raw shrink value would exceed full height).
+ * If the keyboard is closed, the overlay STAYS at its current height — it never
+ * grows back to full height on its own. Full height only comes back when the
+ * overlay is closed and reopened (a fresh show()). This is deliberate: the
+ * grow-back-after-typing restore was the flaky part (builds 56-67), so it is
+ * gone. The overlay shrinks to fit above the keyboard and stays there.
+ * Never smaller than 120dp, and never taller than fullHeightPx (while the
+ * keyboard is animating open, the visible bottom can still be high enough that
+ * the raw shrink value would exceed full height).
  */
 fun computeTargetHeight(
     visibleBottom: Int,
     screenH: Int,
     overlayY: Int,
     fullHeightPx: Int,
+    currentHeight: Int,
     density: Float
 ): Int {
     val minH = (120 * density).toInt()
@@ -33,20 +39,7 @@ fun computeTargetHeight(
     if (keyboardH > (100 * density).toInt()) {
         return (visibleBottom - overlayY - margin).coerceIn(minH, fullHeightPx)
     }
-    return fullHeightPx
-}
-
-/**
- * Whether the conditional height restore after Send may run.
- * The restore must NOT run while the user is typing again (the input has focus),
- * and must NOT run while the keyboard is still open. It only runs when the input
- * has lost focus AND the keyboard is actually closed. This is the guard against
- * the rapid-succession race: if the user taps the input again within 350ms of
- * sending, the restore must leave the height alone.
- */
-fun shouldRestoreHeight(inputHasFocus: Boolean, keyboardH: Int, density: Float): Boolean {
-    if (inputHasFocus) return false
-    return keyboardH <= (100 * density).toInt()
+    return currentHeight
 }
 
 /**
