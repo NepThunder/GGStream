@@ -116,4 +116,48 @@ class ChatOverlayLogicTest {
         assertEquals(-144, result.first)
         assertEquals(480, result.second)
     }
+
+    // --- Conditional restore guard (rapid-succession race, build 66) ---
+    // shouldRestoreHeight must be false whenever the user is typing again
+    // (input has focus) or the keyboard is still open. It is only true when
+    // the input has lost focus AND the keyboard is actually closed.
+
+    @Test
+    fun restoreAllowedWhenInputUnfocusedAndKeyboardClosed() {
+        // Normal Send: focus moved to the root at 120ms, keyboard closed (154px
+        // is just the nav bar). The restore may run.
+        assertEquals(true, shouldRestoreHeight(false, 154, density))
+    }
+
+    @Test
+    fun restoreBlockedWhenUserTypingAgain() {
+        // The race: the user taps the input again within 350ms of Send, so the
+        // input has focus even though the keyboard reads as closed. The restore
+        // must NOT fire, or it would fight the keyboard that is about to open.
+        assertEquals(false, shouldRestoreHeight(true, 154, density))
+    }
+
+    @Test
+    fun restoreBlockedWhenKeyboardStillOpen() {
+        // The hide failed and the keyboard is still up (1148px). The restore
+        // must NOT force full height, or the input would go behind the keyboard.
+        assertEquals(false, shouldRestoreHeight(false, 1148, density))
+    }
+
+    @Test
+    fun restoreBlockedWhenTypingAgainAndKeyboardOpen() {
+        assertEquals(false, shouldRestoreHeight(true, 1148, density))
+    }
+
+    @Test
+    fun restoreAllowedAtExactly100dpThreshold() {
+        // keyboardH = 350px = exactly 100dp counts as closed.
+        assertEquals(true, shouldRestoreHeight(false, 350, density))
+    }
+
+    @Test
+    fun restoreBlockedJustAbove100dpThreshold() {
+        // keyboardH = 351px, one pixel above the threshold, counts as open.
+        assertEquals(false, shouldRestoreHeight(false, 351, density))
+    }
 }
