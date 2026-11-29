@@ -3,15 +3,17 @@ package com.livestream.dual
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.text.InputType
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -43,6 +45,7 @@ class ChatOverlay(private val context: Context) {
     private var bubbleView: TextView? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var fullHeightPx = 0
+    private var keyboardListener: ViewTreeObserver.OnGlobalLayoutListener? = null
 
     val isShowing: Boolean get() = root != null
     val isMinimized: Boolean get() = bubbleView != null
@@ -76,28 +79,31 @@ class ChatOverlay(private val context: Context) {
         val layout = buildView(dm.density)
         root = layout
         windowManager.addView(layout, p)
-        layout.setOnApplyWindowInsetsListener { _, insets ->
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
             val p2 = params
             val r = root
             if (p2 != null && r != null) {
-                val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                val rect = Rect()
+                r.getWindowVisibleDisplayFrame(rect)
                 val dm2 = context.resources.displayMetrics
                 val screenH = dm2.heightPixels
                 val minH = (120 * dm2.density).toInt()
-                val margin = (16 * dm2.density).toInt()
-                val targetH = if (imeBottom > 0) {
-                    (screenH - imeBottom - p2.y - margin).coerceAtLeast(minH)
+                val margin = (8 * dm2.density).toInt()
+                val keyboardH = screenH - rect.bottom
+                val targetH = if (keyboardH > (100 * dm2.density).toInt()) {
+                    (rect.bottom - p2.y - margin).coerceAtLeast(minH)
                 } else {
                     fullHeightPx
                 }
+                Log.i("ChatOverlay", "layout visibleBottom=${rect.bottom} screenH=$screenH keyboardH=$keyboardH targetH=$targetH curH=${p2.height}")
                 if (p2.height != targetH) {
                     p2.height = targetH
                     try { windowManager.updateViewLayout(r, p2) } catch (_: Exception) {}
                 }
             }
-            insets
         }
-        layout.requestApplyInsets()
+        keyboardListener = listener
+        layout.viewTreeObserver.addOnGlobalLayoutListener(listener)
         collectJob = scope.launch {
             ChatManager.messages.collectLatest { list ->
                 val rv = recyclerView ?: return@collectLatest
@@ -122,6 +128,10 @@ class ChatOverlay(private val context: Context) {
         collectJob = null
         statusJob = null
         scopeJob.cancel()
+        keyboardListener?.let { listener ->
+            root?.viewTreeObserver?.removeOnGlobalLayoutListener(listener)
+        }
+        keyboardListener = null
         root?.let {
             try {
                 windowManager.removeView(it)
