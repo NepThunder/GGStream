@@ -34,8 +34,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -290,6 +295,7 @@ private fun StreamField(
     secret: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text
 ) {
+    var showSecret by remember { mutableStateOf(false) }
     Column {
         Text(
             text = label,
@@ -303,8 +309,19 @@ private fun StreamField(
             onValueChange = onValueChange,
             placeholder = { Text(placeholder, color = TextSecondary.copy(alpha = 0.6f)) },
             singleLine = true,
-            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            visualTransformation = if (secret && !showSecret) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            trailingIcon = if (secret) {
+                {
+                    IconButton(onClick = { showSecret = !showSecret }) {
+                        Icon(
+                            imageVector = if (showSecret) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (showSecret) "Hide stream key" else "Show stream key",
+                            tint = TextSecondary
+                        )
+                    }
+                }
+            } else null,
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = FieldBg,
