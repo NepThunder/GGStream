@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
     private fun switchYouTubeChannel() {
         chatError = null
         ytChannel = null
+        ChatManager.clearChannel()
         Log.d("YouTubeAuth", "Switch channel tapped")
         lifecycleScope.launch {
             YouTubeAuth.clearCachedToken(this@MainActivity)

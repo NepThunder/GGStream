@@ -43,6 +43,10 @@ object ChatManager {
     private val _channel = MutableStateFlow<ChannelInfo?>(null)
     val channel: StateFlow<ChannelInfo?> = _channel.asStateFlow()
 
+    fun clearChannel() {
+        _channel.value = null
+    }
+
     private suspend fun refreshChannel(token: String) {
         try {
             val resp = YouTubeChatApi.service.listMyChannel(auth = "Bearer $token")
