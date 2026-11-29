@@ -159,13 +159,26 @@ class MainActivity : ComponentActivity() {
             return
         }
         val code = data.getQueryParameter("code") ?: return
-        val (verifier, savedState) = YouTubeAuth.takeAuthRequest(this)
+        val (verifier, savedState) = YouTubeAuth.peekAuthRequest(this)
         val returnedState = data.getQueryParameter("state")
-        if (verifier == null || savedState == null || returnedState != savedState) {
-            Log.e("YouTubeAuth", "OAuth state mismatch — ignoring redirect")
-            chatError = "YouTube sign-in failed: please try again."
+        if (verifier == null || savedState == null) {
+            Log.e("YouTubeAuth", "OAuth redirect with no saved auth request — ignoring")
             return
         }
+        if (returnedState != savedState) {
+            Log.e(
+                "YouTubeAuth",
+                "OAuth state mismatch — ignoring redirect " +
+                    "(returned=${returnedState?.take(6)}, saved=${savedState.take(6)})"
+            )
+            return
+        }
+        if (YouTubeAuth.lastHandledCode(this) == code) {
+            Log.d("YouTubeAuth", "OAuth code already handled — ignoring duplicate redirect")
+            return
+        }
+        YouTubeAuth.markCodeHandled(this, code)
+        YouTubeAuth.clearAuthRequest(this)
         Log.d("YouTubeAuth", "OAuth code received, exchanging for tokens")
         lifecycleScope.launch {
             chatError = "Checking YouTube access…"

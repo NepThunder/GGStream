@@ -70,12 +70,26 @@ object YouTubeAuth {
             .apply()
     }
 
-    fun takeAuthRequest(context: Context): Pair<String?, String?> {
+    fun peekAuthRequest(context: Context): Pair<String?, String?> {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val verifier = prefs.getString(KEY_CODE_VERIFIER, null)
-        val state = prefs.getString(KEY_OAUTH_STATE, null)
-        prefs.edit().remove(KEY_CODE_VERIFIER).remove(KEY_OAUTH_STATE).apply()
-        return verifier to state
+        return prefs.getString(KEY_CODE_VERIFIER, null) to
+            prefs.getString(KEY_OAUTH_STATE, null)
+    }
+
+    fun clearAuthRequest(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_CODE_VERIFIER).remove(KEY_OAUTH_STATE).apply()
+    }
+
+    private const val KEY_LAST_CODE = "yt_last_code"
+
+    fun lastHandledCode(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_CODE, null)
+
+    fun markCodeHandled(context: Context, code: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_LAST_CODE, code).apply()
     }
 
     suspend fun exchangeCode(context: Context, code: String, verifier: String): Boolean =
