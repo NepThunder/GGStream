@@ -60,7 +60,8 @@ class ChatOverlay(private val context: Context) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else
                 @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
@@ -139,7 +140,8 @@ class ChatOverlay(private val context: Context) {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else
                 @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
@@ -290,6 +292,17 @@ class ChatOverlay(private val context: Context) {
             setPadding(dp(density, 10), dp(density, 8), dp(density, 10), dp(density, 8))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setSingleLine(true)
+            setOnTouchListener { v, event ->
+                if (event.action == MotionEvent.ACTION_DOWN) {
+                    setFocusable(true)
+                    v.requestFocus()
+                    showKeyboard(v)
+                }
+                false
+            }
+            onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
+                if (!hasFocus) setFocusable(false)
+            }
         }
         val send = Button(context).apply {
             text = "Send"
@@ -308,6 +321,8 @@ class ChatOverlay(private val context: Context) {
             if (text.isNotEmpty()) {
                 input.text.clear()
                 hideKeyboard(input)
+                input.clearFocus()
+                setFocusable(false)
                 scope.launch(Dispatchers.IO) {
                     val ok = ChatManager.send(context, text)
                     if (!ok) {
@@ -355,6 +370,26 @@ class ChatOverlay(private val context: Context) {
         })
 
         return rootLayout
+    }
+
+    private fun setFocusable(focusable: Boolean) {
+        val p = params ?: return
+        p.flags = if (focusable) {
+            p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        root?.let {
+            try {
+                windowManager.updateViewLayout(it, p)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun showKeyboard(view: View) {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(view, 0)
     }
 
     private fun hideKeyboard(view: View) {
