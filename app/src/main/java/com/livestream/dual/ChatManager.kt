@@ -38,6 +38,17 @@ object ChatManager {
     @Volatile
     private var token: String? = null
 
+    private val _channelName = MutableStateFlow<String?>(null)
+    val channelName: StateFlow<String?> = _channelName.asStateFlow()
+
+    private suspend fun refreshChannelName(token: String) {
+        try {
+            val resp = YouTubeChatApi.service.listMyChannel(auth = "Bearer $token")
+            _channelName.value = resp.items.firstOrNull()?.snippet?.title
+        } catch (_: Exception) {
+        }
+    }
+
     suspend fun verifyAccess(context: Context): String? {
         return try {
             val t = when (val r = YouTubeAuth.accessToken(context)) {
@@ -50,6 +61,7 @@ object ChatManager {
                     return "Could not get a YouTube token: ${r.message}"
             }
             YouTubeChatApi.service.listLiveBroadcasts(auth = "Bearer $t")
+            refreshChannelName(t)
             null
         } catch (e: HttpException) {
             youtubeErrorMessage(e)
@@ -95,6 +107,7 @@ object ChatManager {
                             is YouTubeAuth.TokenResult.Ok -> {
                                 token = r.token
                                 _consentIntent.value = null
+                                refreshChannelName(r.token)
                             }
                             is YouTubeAuth.TokenResult.NeedsConsent -> {
                                 if (r.intent == null) {

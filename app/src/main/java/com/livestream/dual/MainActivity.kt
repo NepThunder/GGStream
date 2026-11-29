@@ -89,6 +89,7 @@ private val AppColors = darkColorScheme(
 class MainActivity : ComponentActivity() {
     private var permissionsGranted by mutableStateOf(false)
     private var ytAccount by mutableStateOf<String?>(null)
+    private var ytChannel by mutableStateOf<String?>(null)
     private var overlayGranted by mutableStateOf(false)
     private var chatEnabled by mutableStateOf(true)
     private var chatError by mutableStateOf<String?>(null)
@@ -130,6 +131,15 @@ class MainActivity : ComponentActivity() {
             Uri.parse("package:$packageName")
         )
         startActivity(intent)
+    }
+
+    private fun switchYouTubeChannel() {
+        chatError = null
+        ytChannel = null
+        YouTubeAuth.revokeAccess(this).addOnCompleteListener {
+            refreshChatState()
+            signInLauncher.launch(YouTubeAuth.signInClient(this).signInIntent)
+        }
     }
 
     private fun verifyChatAccess() {
@@ -206,12 +216,17 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(consentIntent) {
                         consentIntent?.let { consentLauncher.launch(it) }
                     }
+                    val channelName by ChatManager.channelName.collectAsState()
+                    LaunchedEffect(channelName) {
+                        ytChannel = channelName
+                    }
                     LiveStreamScreen(
                         permissionsGranted = permissionsGranted,
                         initialYoutubeKey = savedStreamKey(),
                         initialQuality = savedQuality(),
                         initialBitrateKbps = savedBitrateKbps(),
                         ytAccount = ytAccount,
+                        ytChannel = ytChannel,
                         overlayGranted = overlayGranted,
                         chatEnabled = chatEnabled,
                         chatError = chatError,
@@ -221,8 +236,10 @@ class MainActivity : ComponentActivity() {
                         onDisconnectYouTube = {
                             YouTubeAuth.signOut(this)
                             chatError = null
+                            ytChannel = null
                             refreshChatState()
                         },
+                        onSwitchChannel = { switchYouTubeChannel() },
                         onAllowOverlay = { openOverlaySettings() },
                         onToggleChat = { enabled ->
                             chatEnabled = enabled
@@ -434,11 +451,13 @@ private fun StreamField(
 @Composable
 private fun ChatCard(
     ytAccount: String?,
+    ytChannel: String?,
     overlayGranted: Boolean,
     chatEnabled: Boolean,
     chatError: String?,
     onConnectYouTube: () -> Unit,
     onDisconnectYouTube: () -> Unit,
+    onSwitchChannel: () -> Unit,
     onAllowOverlay: () -> Unit,
     onToggleChat: (Boolean) -> Unit
 ) {
@@ -487,14 +506,32 @@ private fun ChatCard(
                             fontWeight = FontWeight.SemiBold,
                             color = TextPrimary
                         )
+                        if (ytChannel != null) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "Channel: $ytChannel",
+                                fontSize = 13.sp,
+                                color = TextSecondary
+                            )
+                        }
                     }
-                    TextButton(onClick = onDisconnectYouTube) {
-                        Text(
-                            text = "Disconnect",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AccentRed
-                        )
+                    Column(horizontalAlignment = Alignment.End) {
+                        TextButton(onClick = onSwitchChannel) {
+                            Text(
+                                text = "Switch channel",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AccentRed
+                            )
+                        }
+                        TextButton(onClick = onDisconnectYouTube) {
+                            Text(
+                                text = "Disconnect",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AccentRed
+                            )
+                        }
                     }
                 }
             }
@@ -552,11 +589,13 @@ fun LiveStreamScreen(
     initialQuality: String = StreamService.QUALITY_720P60,
     initialBitrateKbps: Int = 0,
     ytAccount: String? = null,
+    ytChannel: String? = null,
     overlayGranted: Boolean = false,
     chatEnabled: Boolean = true,
     chatError: String? = null,
     onConnectYouTube: () -> Unit = {},
     onDisconnectYouTube: () -> Unit = {},
+    onSwitchChannel: () -> Unit = {},
     onAllowOverlay: () -> Unit = {},
     onToggleChat: (Boolean) -> Unit = {},
     onRequestPermissions: () -> Unit,
@@ -818,11 +857,13 @@ fun LiveStreamScreen(
 
         ChatCard(
             ytAccount = ytAccount,
+            ytChannel = ytChannel,
             overlayGranted = overlayGranted,
             chatEnabled = chatEnabled,
             chatError = chatError,
             onConnectYouTube = onConnectYouTube,
             onDisconnectYouTube = onDisconnectYouTube,
+            onSwitchChannel = onSwitchChannel,
             onAllowOverlay = onAllowOverlay,
             onToggleChat = onToggleChat
         )

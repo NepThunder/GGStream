@@ -43,6 +43,11 @@ object YouTubeAuth {
         saveAccountEmail(context, null)
     }
 
+    fun revokeAccess(context: Context) =
+        signInClient(context).revokeAccess().addOnCompleteListener {
+            saveAccountEmail(context, null)
+        }
+
     sealed class TokenResult {
         data class Ok(val token: String) : TokenResult()
         data class NeedsConsent(val intent: Intent?) : TokenResult()

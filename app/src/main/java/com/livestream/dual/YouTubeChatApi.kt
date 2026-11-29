@@ -63,7 +63,28 @@ data class SendMessageRequest(
     @SerializedName("snippet") val snippet: SendSnippet
 )
 
+data class ChannelSnippet(
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("customUrl") val customUrl: String? = null
+)
+
+data class ChannelItem(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("snippet") val snippet: ChannelSnippet? = null
+)
+
+data class ChannelsResponse(
+    @SerializedName("items") val items: List<ChannelItem> = emptyList()
+)
+
 interface YouTubeChatService {
+    @GET("youtube/v3/channels")
+    suspend fun listMyChannel(
+        @Query("part") part: String = "snippet",
+        @Query("mine") mine: Boolean = true,
+        @Header("Authorization") auth: String
+    ): ChannelsResponse
+
     @GET("youtube/v3/liveBroadcasts")
     suspend fun listLiveBroadcasts(
         @Query("part") part: String = "snippet",
