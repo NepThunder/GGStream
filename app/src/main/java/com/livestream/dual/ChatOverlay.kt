@@ -59,6 +59,12 @@ class ChatOverlay(private val context: Context) {
     val isShowing: Boolean get() = root != null
     val isMinimized: Boolean get() = bubbleView != null
 
+    private fun computeFullHeightPx(dm: android.util.DisplayMetrics): Int {
+        val screenHeightDp = dm.heightPixels / dm.density
+        val topDp = 80
+        return (minOf(460, (screenHeightDp - topDp - 16).toInt()) * dm.density).toInt()
+    }
+
     private fun adjustHeightForKeyboard(source: String) {
         val p2 = params
         val r = root
@@ -70,6 +76,7 @@ class ChatOverlay(private val context: Context) {
             val minH = (120 * dm2.density).toInt()
             val margin = (8 * dm2.density).toInt()
             val keyboardH = screenH - rect.bottom
+            fullHeightPx = computeFullHeightPx(dm2)
             val targetH = if (keyboardH > (100 * dm2.density).toInt()) {
                 (rect.bottom - p2.y - margin).coerceAtLeast(minH)
             } else {
@@ -282,6 +289,7 @@ class ChatOverlay(private val context: Context) {
             orientation = LinearLayout.VERTICAL
             background = roundedBg(Color.argb(235, 18, 18, 18), 16f, density)
             setPadding(dp(density, 10), dp(density, 8), dp(density, 10), dp(density, 10))
+            isFocusableInTouchMode = true
         }
 
         val header = LinearLayout(context).apply {
@@ -371,6 +379,7 @@ class ChatOverlay(private val context: Context) {
                 input.text.clear()
                 hideKeyboard(input)
                 input.clearFocus()
+                rootLayout.requestFocus()
                 scope.launch(Dispatchers.IO) {
                     val ok = ChatManager.send(context, text)
                     if (!ok) {
@@ -382,7 +391,16 @@ class ChatOverlay(private val context: Context) {
             }
         }
         send.setOnClickListener { doSend() }
-        input.setOnEditorActionListener { _, _, _ -> doSend(); true }
+        input.setOnEditorActionListener { _, _, _ ->
+            if (input.text.toString().trim().isEmpty()) {
+                hideKeyboard(input)
+                input.clearFocus()
+                rootLayout.requestFocus()
+            } else {
+                doSend()
+            }
+            true
+        }
         inputRow.addView(input)
         inputRow.addView(send)
         rootLayout.addView(inputRow)
