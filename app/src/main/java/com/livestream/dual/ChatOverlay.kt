@@ -377,9 +377,15 @@ class ChatOverlay(private val context: Context) {
             val text = input.text.toString().trim()
             if (text.isNotEmpty()) {
                 input.text.clear()
-                hideKeyboard(input)
                 input.clearFocus()
+                input.isFocusable = false
+                input.isFocusableInTouchMode = false
+                hideKeyboard(input)
                 rootLayout.requestFocus()
+                rootLayout.postDelayed({
+                    input.isFocusable = true
+                    input.isFocusableInTouchMode = true
+                }, 300)
                 scope.launch(Dispatchers.IO) {
                     val ok = ChatManager.send(context, text)
                     if (!ok) {
@@ -393,9 +399,15 @@ class ChatOverlay(private val context: Context) {
         send.setOnClickListener { doSend() }
         input.setOnEditorActionListener { _, _, _ ->
             if (input.text.toString().trim().isEmpty()) {
-                hideKeyboard(input)
                 input.clearFocus()
+                input.isFocusable = false
+                input.isFocusableInTouchMode = false
+                hideKeyboard(input)
                 rootLayout.requestFocus()
+                rootLayout.postDelayed({
+                    input.isFocusable = true
+                    input.isFocusableInTouchMode = true
+                }, 300)
             } else {
                 doSend()
             }
@@ -440,7 +452,11 @@ class ChatOverlay(private val context: Context) {
 
     private fun hideKeyboard(view: View) {
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.hideSoftInputFromWindow(view.windowToken, 0)
+        imm.hideSoftInputFromWindow(view.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
+        val r = root
+        if (r != null) {
+            imm.hideSoftInputFromWindow(r.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
+        }
     }
 }
 
