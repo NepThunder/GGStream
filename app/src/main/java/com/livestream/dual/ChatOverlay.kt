@@ -51,6 +51,7 @@ class ChatOverlay(private val context: Context) {
     private var fullHeightPx = 0
     private var chatInput: EditText? = null
     private var pollCount = 0
+    private var isDragging = false
     private var keyboardListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     private val keyboardHandler = Handler(Looper.getMainLooper())
     private val keyboardCheck = object : Runnable {
@@ -86,6 +87,7 @@ class ChatOverlay(private val context: Context) {
     }
 
     private fun adjustHeightForKeyboard(source: String) {
+        if (isDragging) return
         val p2 = params
         val r = root
         if (p2 != null && r != null) {
@@ -464,6 +466,7 @@ class ChatOverlay(private val context: Context) {
                         startY = event.rawY
                         startParamX = p.x
                         startParamY = p.y
+                        isDragging = true
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -473,6 +476,11 @@ class ChatOverlay(private val context: Context) {
                             windowManager.updateViewLayout(root, p)
                         } catch (_: Exception) {
                         }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        isDragging = false
+                        adjustHeightForKeyboard("drag-end")
                         return true
                     }
                 }
