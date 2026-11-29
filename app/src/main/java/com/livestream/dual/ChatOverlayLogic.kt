@@ -37,6 +37,19 @@ fun computeTargetHeight(
 }
 
 /**
+ * Whether the conditional height restore after Send may run.
+ * The restore must NOT run while the user is typing again (the input has focus),
+ * and must NOT run while the keyboard is still open. It only runs when the input
+ * has lost focus AND the keyboard is actually closed. This is the guard against
+ * the rapid-succession race: if the user taps the input again within 350ms of
+ * sending, the restore must leave the height alone.
+ */
+fun shouldRestoreHeight(inputHasFocus: Boolean, keyboardH: Int, density: Float): Boolean {
+    if (inputHasFocus) return false
+    return keyboardH <= (100 * density).toInt()
+}
+
+/**
  * New overlay position after a drag move. The overlay uses TOP|END gravity, so x is
  * measured from the RIGHT edge: dragging right (rawX increases) moves the window LEFT
  * (x decreases). y is measured from the top, so dragging down increases y.
