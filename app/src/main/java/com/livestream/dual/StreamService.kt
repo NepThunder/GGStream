@@ -595,7 +595,7 @@ class StreamService : Service() {
     private fun stopChat() {
         chatAvailable = false
         ChatManager.stop()
-        updateNotification("Live")
+        if (running.get()) updateNotification("Live")
         Handler(Looper.getMainLooper()).post {
             try {
                 chatOverlay?.hide()
