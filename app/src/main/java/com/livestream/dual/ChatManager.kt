@@ -1,0 +1,173 @@
+package com.livestream.dual
+
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import retrofit2.HttpException
+
+object ChatManager {
+    data class ChatMessage(
+        val id: String,
+        val author: String,
+        val text: String,
+        val isOwner: Boolean,
+        val isModerator: Boolean
+    )
+
+    private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
+
+    private val _status = MutableStateFlow("")
+    val status: StateFlow<String> = _status.asStateFlow()
+
+    private val _consentIntent = MutableStateFlow<Intent?>(null)
+    val consentIntent: StateFlow<Intent?> = _consentIntent.asStateFlow()
+
+    private var pollJob: Job? = null
+    private var liveChatId: String? = null
+    private var pageToken: String? = null
+    @Volatile
+    private var token: String? = null
+
+    fun start(context: Context, scope: CoroutineScope) {
+        stop()
+        _messages.value = emptyList()
+        pageToken = null
+        liveChatId = null
+        pollJob = scope.launch {
+            var backoffMs = 5000L
+            while (isActive) {
+                try {
+                    if (token == null) {
+                        when (val r = YouTubeAuth.accessToken(context)) {
+                            is YouTubeAuth.TokenResult.Ok -> {
+                                token = r.token
+                                _consentIntent.value = null
+                            }
+                            is YouTubeAuth.TokenResult.NeedsConsent -> {
+                                _status.value = "YouTube sign-in needs approval — open the app to reconnect."
+                                _consentIntent.value = r.intent
+                                delay(30000)
+                                continue
+                            }
+                            is YouTubeAuth.TokenResult.Error -> {
+                                _status.value = "Chat unavailable: ${r.message}"
+                                delay(30000)
+                                continue
+                            }
+                        }
+                    }
+                    if (liveChatId == null) {
+                        val resp = YouTubeChatApi.service.listLiveBroadcasts(auth = "Bearer $token")
+                        val id = resp.items.firstOrNull()?.snippet?.liveChatId
+                        if (id.isNullOrBlank()) {
+                            _status.value = "No live broadcast found — chat appears when YouTube sees the stream."
+                            delay(15000)
+                            continue
+                        }
+                        liveChatId = id
+                        _status.value = "Connected to live chat"
+                    }
+                    val resp = YouTubeChatApi.service.listChatMessages(
+                        liveChatId = liveChatId!!,
+                        pageToken = pageToken,
+                        auth = "Bearer $token"
+                    )
+                    pageToken = resp.nextPageToken
+                    val fresh = resp.items
+                        .filter { it.snippet?.type == "textMessageEvent" }
+                        .mapNotNull { item ->
+                            val text = item.snippet?.textMessageDetails?.messageText
+                                ?: return@mapNotNull null
+                            ChatMessage(
+                                id = item.id,
+                                author = item.authorDetails?.displayName ?: "Unknown",
+                                text = text,
+                                isOwner = item.authorDetails?.isChatOwner == true,
+                                isModerator = item.authorDetails?.isChatModerator == true
+                            )
+                        }
+                    if (fresh.isNotEmpty()) {
+                        val seen = _messages.value.map { it.id }.toSet()
+                        _messages.value =
+                            (_messages.value + fresh.filter { it.id !in seen }).takeLast(100)
+                    }
+                    backoffMs = 5000L
+                    val interval = (resp.pollingIntervalMillis ?: 10000).coerceIn(5000, 30000)
+                    delay(interval.toLong())
+                } catch (e: HttpException) {
+                    if (e.code() == 401 || e.code() == 403) {
+                        token?.let { YouTubeAuth.clearToken(context, it) }
+                        token = null
+                        _status.value = "Chat sign-in expired — reconnecting…"
+                    } else {
+                        _status.value = "Chat error: HTTP ${e.code()}"
+                    }
+                    delay(backoffMs)
+                    backoffMs = minOf(backoffMs * 2, 60000)
+                } catch (e: Exception) {
+                    Log.e("ChatManager", "poll failed", e)
+                    _status.value = "Chat error: ${e.message}"
+                    delay(backoffMs)
+                    backoffMs = minOf(backoffMs * 2, 60000)
+                }
+            }
+        }
+    }
+
+    fun stop() {
+        pollJob?.cancel()
+        pollJob = null
+        liveChatId = null
+        pageToken = null
+        token = null
+    }
+
+    suspend fun send(context: Context, text: String): Boolean {
+        val id = liveChatId ?: return false
+        val t = token ?: when (val r = YouTubeAuth.accessToken(context)) {
+            is YouTubeAuth.TokenResult.Ok -> r.token.also { token = it }
+            else -> return false
+        }
+        return try {
+            val resp = YouTubeChatApi.service.sendChatMessage(
+                auth = "Bearer $t",
+                body = SendMessageRequest(
+                    SendSnippet(id, "textMessageEvent", TextMessageDetails(text))
+                )
+            )
+            val account = YouTubeAuth.signedInAccount(context)
+            val mine = ChatMessage(
+                id = resp.id,
+                author = account?.displayName ?: "You",
+                text = text,
+                isOwner = true,
+                isModerator = false
+            )
+            _messages.value = (_messages.value + mine).takeLast(100)
+            true
+        } catch (e: HttpException) {
+            if (e.code() == 401 || e.code() == 403) {
+                YouTubeAuth.clearToken(context, t)
+                token = null
+            }
+            Log.e("ChatManager", "send failed HTTP ${e.code()}", e)
+            false
+        } catch (e: Exception) {
+            Log.e("ChatManager", "send failed", e)
+            false
+        }
+    }
+
+    fun clearConsentIntent() {
+        _consentIntent.value = null
+    }
+}

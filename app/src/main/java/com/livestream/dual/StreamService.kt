@@ -16,8 +16,11 @@ import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
@@ -110,6 +113,7 @@ class StreamService : Service() {
     private var audioPtsBaseUs: Long = -1L
     private var statsJob: Job? = null
     private var keyframeJob: Job? = null
+    private var chatOverlay: ChatOverlay? = null
     private var libLoaded = false
     private val videoFramesPushed = AtomicLong(0)
     private val audioFramesPushed = AtomicLong(0)
@@ -398,6 +402,7 @@ class StreamService : Service() {
                 if (source == SOURCE_SCREEN) "Live — streaming your screen to YouTube"
                 else "Live — streaming to YouTube"
             )
+            startChatIfEnabled()
 
             statsJob = scope.launch {
                 var lastDiagAtMs = 0L
@@ -507,8 +512,38 @@ class StreamService : Service() {
         thread.start()
     }
 
+    private fun startChatIfEnabled() {
+        val enabled = getSharedPreferences("stream_prefs", MODE_PRIVATE)
+            .getBoolean("chat_overlay_enabled", true)
+        if (!enabled) return
+        if (!YouTubeAuth.isSignedIn(this)) return
+        if (!Settings.canDrawOverlays(this)) return
+        ChatManager.start(applicationContext, scope)
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val overlay = ChatOverlay(this)
+                chatOverlay = overlay
+                overlay.show()
+            } catch (e: Exception) {
+                Log.e("StreamService", "chat overlay failed", e)
+            }
+        }
+    }
+
+    private fun stopChat() {
+        ChatManager.stop()
+        Handler(Looper.getMainLooper()).post {
+            try {
+                chatOverlay?.hide()
+            } catch (_: Exception) {
+            }
+            chatOverlay = null
+        }
+    }
+
     private fun stopStreaming() {
         running.set(false)
+        stopChat()
         statsJob?.cancel()
         keyframeJob?.cancel()
         statsJob = null

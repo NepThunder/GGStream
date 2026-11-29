@@ -1,0 +1,301 @@
+package com.livestream.dual
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+class ChatOverlay(private val context: Context) {
+    private val windowManager =
+        context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private var root: LinearLayout? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var adapter: ChatAdapter? = null
+    private var recyclerView: RecyclerView? = null
+    private var statusView: TextView? = null
+    private var collectJob: Job? = null
+    private var statusJob: Job? = null
+    private val scopeJob = Job()
+    private val scope = CoroutineScope(Dispatchers.Main + scopeJob)
+
+    val isShowing: Boolean get() = root != null
+
+    fun show() {
+        if (root != null) return
+        val dm = context.resources.displayMetrics
+        val widthPx = (340 * dm.density).toInt()
+        val heightPx = (460 * dm.density).toInt()
+        val p = WindowManager.LayoutParams(
+            widthPx,
+            heightPx,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else
+                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = (16 * dm.density).toInt()
+            y = (80 * dm.density).toInt()
+        }
+        params = p
+        val layout = buildView(dm.density)
+        root = layout
+        windowManager.addView(layout, p)
+        collectJob = scope.launch {
+            ChatManager.messages.collectLatest { list ->
+                val rv = recyclerView ?: return@collectLatest
+                val atBottom = !rv.canScrollVertically(1)
+                adapter?.submit(list)
+                if (atBottom && list.isNotEmpty()) {
+                    rv.scrollToPosition(list.size - 1)
+                }
+            }
+        }
+        statusJob = scope.launch {
+            ChatManager.status.collectLatest { s ->
+                statusView?.text = s
+                statusView?.visibility = if (s.isBlank()) View.GONE else View.VISIBLE
+            }
+        }
+    }
+
+    fun hide() {
+        collectJob?.cancel()
+        statusJob?.cancel()
+        collectJob = null
+        statusJob = null
+        scopeJob.cancel()
+        root?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+        root = null
+        params = null
+        adapter = null
+        recyclerView = null
+        statusView = null
+    }
+
+    private fun dp(density: Float, v: Int): Int = (v * density).toInt()
+
+    private fun roundedBg(color: Int, radiusDp: Float, density: Float): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radiusDp * density
+        }
+
+    private fun buildView(density: Float): LinearLayout {
+        val rootLayout = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(Color.argb(235, 18, 18, 18), 16f, density)
+            setPadding(dp(density, 10), dp(density, 8), dp(density, 10), dp(density, 10))
+        }
+
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(context).apply {
+            text = "Live chat"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val close = Button(context).apply {
+            text = "✕"
+            setTextColor(Color.parseColor("#9A9A9A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = null
+            setPadding(dp(density, 8), 0, dp(density, 8), 0)
+            setOnClickListener { hide() }
+        }
+        header.addView(title)
+        header.addView(close)
+        rootLayout.addView(header)
+
+        val status = TextView(context).apply {
+            setTextColor(Color.parseColor("#9A9A9A"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            visibility = View.GONE
+            setPadding(0, dp(density, 2), 0, dp(density, 4))
+        }
+        statusView = status
+        rootLayout.addView(status)
+
+        val rv = RecyclerView(context).apply {
+            layoutManager = LinearLayoutManager(context).apply { stackFromEnd = true }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        }
+        val ad = ChatAdapter()
+        rv.adapter = ad
+        adapter = ad
+        recyclerView = rv
+        rootLayout.addView(rv)
+
+        val inputRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(density, 8), 0, 0)
+        }
+        val input = EditText(context).apply {
+            hint = "Chat…"
+            setHintTextColor(Color.parseColor("#666666"))
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            inputType = InputType.TYPE_CLASS_TEXT
+            background = roundedBg(Color.argb(255, 32, 32, 32), 10f, density)
+            setPadding(dp(density, 10), dp(density, 8), dp(density, 10), dp(density, 8))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setSingleLine(true)
+        }
+        val send = Button(context).apply {
+            text = "Send"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            background = roundedBg(Color.parseColor("#FF3B30"), 10f, density)
+            setPadding(dp(density, 12), dp(density, 6), dp(density, 12), dp(density, 6))
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.leftMargin = dp(density, 8)
+            layoutParams = lp
+        }
+        val doSend = {
+            val text = input.text.toString().trim()
+            if (text.isNotEmpty()) {
+                input.text.clear()
+                hideKeyboard(input)
+                scope.launch(Dispatchers.IO) {
+                    val ok = ChatManager.send(context, text)
+                    if (!ok) {
+                        scope.launch {
+                            Toast.makeText(context, "Message failed to send", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+        send.setOnClickListener { doSend() }
+        input.setOnEditorActionListener { _, _, _ -> doSend(); true }
+        inputRow.addView(input)
+        inputRow.addView(send)
+        rootLayout.addView(inputRow)
+
+        header.setOnTouchListener(object : View.OnTouchListener {
+            private var startX = 0f
+            private var startY = 0f
+            private var startParamX = 0
+            private var startParamY = 0
+
+            override fun onTouch(v: View, event: MotionEvent): Boolean {
+                val p = params ?: return false
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = event.rawX
+                        startY = event.rawY
+                        startParamX = p.x
+                        startParamY = p.y
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        p.x = startParamX + (event.rawX - startX).toInt()
+                        p.y = startParamY + (event.rawY - startY).toInt()
+                        try {
+                            windowManager.updateViewLayout(root, p)
+                        } catch (_: Exception) {
+                        }
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+
+        return rootLayout
+    }
+
+    private fun hideKeyboard(view: View) {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(view.windowToken, 0)
+    }
+}
+
+private class ChatAdapter : RecyclerView.Adapter<ChatAdapter.VH>() {
+    private var items: List<ChatManager.ChatMessage> = emptyList()
+
+    fun submit(list: List<ChatManager.ChatMessage>) {
+        val oldSize = items.size
+        items = list
+        if (list.size > oldSize) {
+            notifyItemRangeInserted(oldSize, list.size - oldSize)
+        } else {
+            notifyDataSetChanged()
+        }
+    }
+
+    class VH(val layout: LinearLayout, val author: TextView, val body: TextView) :
+        RecyclerView.ViewHolder(layout)
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val ctx = parent.context
+        val density = ctx.resources.displayMetrics.density
+        val layout = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+        }
+        val author = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val body = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(Color.parseColor("#F5F5F5"))
+        }
+        layout.addView(author)
+        layout.addView(body)
+        return VH(layout, author, body)
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int) {
+        val m = items[position]
+        holder.author.text = m.author
+        holder.author.setTextColor(
+            when {
+                m.isOwner -> Color.parseColor("#FF3B30")
+                m.isModerator -> Color.parseColor("#5B9BD5")
+                else -> Color.parseColor("#9A9A9A")
+            }
+        )
+        holder.body.text = m.text
+    }
+
+    override fun getItemCount(): Int = items.size
+}

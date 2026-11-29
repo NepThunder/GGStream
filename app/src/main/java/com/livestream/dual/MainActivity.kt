@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -44,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.google.android.gms.auth.api.signin.GoogleSignIn
 
 private val Bg = Color(0xFF0E0E0E)
 private val CardBg = Color(0xFF1A1A1A)
@@ -82,6 +86,9 @@ private val AppColors = darkColorScheme(
 
 class MainActivity : ComponentActivity() {
     private var permissionsGranted by mutableStateOf(false)
+    private var ytAccount by mutableStateOf<String?>(null)
+    private var overlayGranted by mutableStateOf(false)
+    private var chatEnabled by mutableStateOf(true)
     private var pendingYoutubeUrl = ""
     private var pendingYoutubeKey = ""
     private var pendingQuality = StreamService.QUALITY_720P60
@@ -93,6 +100,7 @@ class MainActivity : ComponentActivity() {
     private fun savedQuality(): String =
         prefs.getString("quality", StreamService.QUALITY_720P60) ?: StreamService.QUALITY_720P60
     private fun savedBitrateKbps(): Int = prefs.getInt("bitrate_kbps", 0)
+    private fun savedChatEnabled(): Boolean = prefs.getBoolean("chat_overlay_enabled", true)
 
     private fun defaultBitrateKbps(quality: String): Int =
         if (quality == StreamService.QUALITY_1080P30) 10000 else 8000
@@ -100,6 +108,45 @@ class MainActivity : ComponentActivity() {
     private fun saveStreamSettings(key: String, quality: String, bitrateKbps: Int) {
         prefs.edit().putString("youtube_key", key).putString("quality", quality)
             .putInt("bitrate_kbps", bitrateKbps).apply()
+    }
+
+    private fun saveChatEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("chat_overlay_enabled", enabled).apply()
+    }
+
+    private fun refreshChatState() {
+        ytAccount = YouTubeAuth.signedInAccount(this)?.email
+            ?: YouTubeAuth.savedAccountEmail(this)
+        overlayGranted = Settings.canDrawOverlays(this)
+        chatEnabled = savedChatEnabled()
+    }
+
+    private fun openOverlaySettings() {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:$packageName")
+        )
+        startActivity(intent)
+    }
+
+    private val signInLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            try {
+                val account = GoogleSignIn.getSignedInAccountFromIntent(result.data).result
+                YouTubeAuth.saveAccountEmail(this, account?.email)
+            } catch (_: Exception) {
+            }
+        }
+        refreshChatState()
+    }
+
+    private val consentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        ChatManager.clearConsentIntent()
+        refreshChatState()
     }
 
     private val permissionLauncher = registerForActivityResult(
@@ -133,17 +180,37 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         checkPermissions()
         requestPermissionsIfNeeded()
+        refreshChatState()
         setContent {
             MaterialTheme(colorScheme = AppColors) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = Bg
                 ) {
+                    val consentIntent by ChatManager.consentIntent.collectAsState()
+                    LaunchedEffect(consentIntent) {
+                        consentIntent?.let { consentLauncher.launch(it) }
+                    }
                     LiveStreamScreen(
                         permissionsGranted = permissionsGranted,
                         initialYoutubeKey = savedStreamKey(),
                         initialQuality = savedQuality(),
                         initialBitrateKbps = savedBitrateKbps(),
+                        ytAccount = ytAccount,
+                        overlayGranted = overlayGranted,
+                        chatEnabled = chatEnabled,
+                        onConnectYouTube = {
+                            signInLauncher.launch(YouTubeAuth.signInClient(this).signInIntent)
+                        },
+                        onDisconnectYouTube = {
+                            YouTubeAuth.signOut(this)
+                            refreshChatState()
+                        },
+                        onAllowOverlay = { openOverlaySettings() },
+                        onToggleChat = { enabled ->
+                            chatEnabled = enabled
+                            saveChatEnabled(enabled)
+                        },
                         onRequestPermissions = { requestPermissionsIfNeeded() },
                         onStart = { youtubeUrl, youtubeKey, source, quality, bitrateKbps ->
                             saveStreamSettings(youtubeKey, quality, bitrateKbps)
@@ -205,6 +272,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         checkPermissions()
+        refreshChatState()
     }
 
     private fun checkPermissions() {
@@ -347,11 +415,123 @@ private fun StreamField(
 }
 
 @Composable
+private fun ChatCard(
+    ytAccount: String?,
+    overlayGranted: Boolean,
+    chatEnabled: Boolean,
+    onConnectYouTube: () -> Unit,
+    onDisconnectYouTube: () -> Unit,
+    onAllowOverlay: () -> Unit,
+    onToggleChat: (Boolean) -> Unit
+) {
+    Surface(
+        color = CardBg,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Text(
+                text = "YouTube Chat",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Live chat floats over your game while streaming — read and reply without leaving the game.",
+                fontSize = 13.sp,
+                color = TextSecondary
+            )
+            Spacer(Modifier.height(14.dp))
+            if (ytAccount == null) {
+                Button(
+                    onClick = onConnectYouTube,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentRed,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Connect YouTube", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Connected",
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+                        Text(
+                            text = ytAccount,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                    }
+                    TextButton(onClick = onDisconnectYouTube) {
+                        Text(
+                            text = "Disconnect",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AccentRed
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (!overlayGranted) {
+                Button(
+                    onClick = onAllowOverlay,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FieldBg,
+                        contentColor = TextPrimary
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Allow floating chat over other apps", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Android needs this permission for the chat window to appear over your game.",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Floating chat while live",
+                        fontSize = 14.sp,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SourceOption(
+                        label = if (chatEnabled) "On" else "Off",
+                        selected = chatEnabled,
+                        onClick = { onToggleChat(!chatEnabled) },
+                        modifier = Modifier.width(72.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun LiveStreamScreen(
     permissionsGranted: Boolean,
     initialYoutubeKey: String = "",
     initialQuality: String = StreamService.QUALITY_720P60,
     initialBitrateKbps: Int = 0,
+    ytAccount: String? = null,
+    overlayGranted: Boolean = false,
+    chatEnabled: Boolean = true,
+    onConnectYouTube: () -> Unit = {},
+    onDisconnectYouTube: () -> Unit = {},
+    onAllowOverlay: () -> Unit = {},
+    onToggleChat: (Boolean) -> Unit = {},
     onRequestPermissions: () -> Unit,
     onStart: (String, String, String, String, Int) -> Unit,
     onStop: () -> Unit
@@ -607,6 +787,16 @@ fun LiveStreamScreen(
             label = "Stream key",
             placeholder = "Paste your YouTube stream key",
             secret = true
+        )
+
+        ChatCard(
+            ytAccount = ytAccount,
+            overlayGranted = overlayGranted,
+            chatEnabled = chatEnabled,
+            onConnectYouTube = onConnectYouTube,
+            onDisconnectYouTube = onDisconnectYouTube,
+            onAllowOverlay = onAllowOverlay,
+            onToggleChat = onToggleChat
         )
 
         if (live) {
