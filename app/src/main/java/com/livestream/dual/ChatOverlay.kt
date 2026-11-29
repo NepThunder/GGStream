@@ -411,6 +411,30 @@ class ChatOverlay(private val context: Context) {
                     rootLayout.requestFocus()
                     Log.i("ChatOverlay", "IME_HIDE_FOCUS_MOVED inputFocus=${input.hasFocus()} rootFocus=${rootLayout.hasFocus()} time=${SystemClock.uptimeMillis()}")
                 }, 120)
+                rootLayout.postDelayed({
+                    val p2 = params
+                    val r = root
+                    if (p2 != null && r != null) {
+                        val dm = context.resources.displayMetrics
+                        val screenH = dm.heightPixels
+                        val rect = Rect()
+                        r.getWindowVisibleDisplayFrame(rect)
+                        val keyboardH = screenH - rect.bottom
+                        val isKeyboardClosed = keyboardH <= (100 * dm.density).toInt()
+                        if (isKeyboardClosed) {
+                            val targetH = computeFullHeightPx(screenH, dm.density)
+                            if (p2.height != targetH) {
+                                Log.i("ChatOverlay", "Conditional restore: keyboard closed, resizing ${p2.height} -> $targetH")
+                                p2.height = targetH
+                                try {
+                                    windowManager.updateViewLayout(r, p2)
+                                } catch (_: Exception) {}
+                            }
+                        } else {
+                            Log.i("ChatOverlay", "Conditional restore aborted: keyboard is still open (keyboardH=$keyboardH)")
+                        }
+                    }
+                }, 350)
             }
         }
         send.setOnClickListener { sendAndDismissIme() }
