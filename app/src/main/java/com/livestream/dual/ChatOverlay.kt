@@ -48,8 +48,11 @@ class ChatOverlay(private val context: Context) {
         hideBubble()
         if (root != null) return
         val dm = context.resources.displayMetrics
-        val widthPx = (340 * dm.density).toInt()
-        val heightPx = (460 * dm.density).toInt()
+        val screenHeightDp = dm.heightPixels / dm.density
+        val screenWidthDp = dm.widthPixels / dm.density
+        val topDp = 80
+        val widthPx = (minOf(340, (screenWidthDp - 32).toInt()) * dm.density).toInt()
+        val heightPx = (minOf(460, (screenHeightDp - topDp - 16).toInt()) * dm.density).toInt()
         val p = WindowManager.LayoutParams(
             widthPx,
             heightPx,
