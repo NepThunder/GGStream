@@ -293,6 +293,14 @@ class ChatOverlay(private val context: Context) {
             setPadding(dp(density, 10), dp(density, 8), dp(density, 10), dp(density, 8))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setSingleLine(true)
+            setOnTouchListener { v, event ->
+                if (event.action == MotionEvent.ACTION_DOWN) {
+                    v.requestFocus()
+                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                    imm.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
+                }
+                false
+            }
         }
         val send = Button(context).apply {
             text = "Send"

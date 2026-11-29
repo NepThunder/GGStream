@@ -565,9 +565,13 @@ class StreamService : Service() {
 
     private fun showChatOverlay() {
         if (!chatAvailable) return
-        if (chatOverlay?.isShowing == true) return
         Handler(Looper.getMainLooper()).post {
             try {
+                val existing = chatOverlay
+                if (existing != null) {
+                    if (!existing.isShowing) existing.show()
+                    return@post
+                }
                 val overlay = ChatOverlay(this)
                 chatOverlay = overlay
                 overlay.show()
