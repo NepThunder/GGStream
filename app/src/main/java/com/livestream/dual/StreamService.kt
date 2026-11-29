@@ -65,6 +65,7 @@ class StreamService : Service() {
         const val EXTRA_YOUTUBE_KEY = "youtube_key"
         const val EXTRA_SOURCE = "source"
         const val EXTRA_QUALITY = "quality"
+        const val EXTRA_BITRATE = "bitrate_kbps"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
         const val SOURCE_SCREEN = "screen"
@@ -138,6 +139,7 @@ class StreamService : Service() {
                 val youtubeKey = intent.getStringExtra(EXTRA_YOUTUBE_KEY).orEmpty()
                 source = intent.getStringExtra(EXTRA_SOURCE) ?: SOURCE_SCREEN
                 val quality = intent.getStringExtra(EXTRA_QUALITY) ?: QUALITY_720P60
+                val bitrateKbps = intent.getIntExtra(EXTRA_BITRATE, 0)
                 val fgsType = if (source == SOURCE_SCREEN) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -214,7 +216,7 @@ class StreamService : Service() {
                         return START_NOT_STICKY
                     }
                 }
-                scope.launch { startStreaming(youtubeUrl, youtubeKey, quality) }
+                scope.launch { startStreaming(youtubeUrl, youtubeKey, quality, bitrateKbps) }
                 return START_STICKY
             }
             else -> return START_NOT_STICKY
@@ -224,9 +226,13 @@ class StreamService : Service() {
     private fun startStreaming(
         youtubeUrl: String,
         youtubeKey: String,
-        qualityName: String
+        qualityName: String,
+        bitrateKbps: Int = 0
     ) {
-        val quality = qualityFor(qualityName)
+        val base = qualityFor(qualityName)
+        // A custom bitrate from the UI overrides the quality default;
+        // anything outside 2–20 Mbps falls back to the default.
+        val quality = if (bitrateKbps in 2000..20000) base.copy(bitrateKbps = bitrateKbps) else base
         updateState { it.copy(quality = qualityName) }
         try {
             if (!libLoaded) {

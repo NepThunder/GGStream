@@ -89,15 +89,21 @@ class MainActivity : ComponentActivity() {
     private var pendingYoutubeUrl = ""
     private var pendingYoutubeKey = ""
     private var pendingQuality = StreamService.QUALITY_720P60
+    private var pendingBitrateKbps = 8000
 
     private val prefs by lazy { getSharedPreferences("stream_prefs", MODE_PRIVATE) }
 
     private fun savedStreamKey(): String = prefs.getString("youtube_key", "") ?: ""
     private fun savedQuality(): String =
         prefs.getString("quality", StreamService.QUALITY_720P60) ?: StreamService.QUALITY_720P60
+    private fun savedBitrateKbps(): Int = prefs.getInt("bitrate_kbps", 0)
 
-    private fun saveStreamSettings(key: String, quality: String) {
-        prefs.edit().putString("youtube_key", key).putString("quality", quality).apply()
+    private fun defaultBitrateKbps(quality: String): Int =
+        if (quality == StreamService.QUALITY_1080P30) 10000 else 8000
+
+    private fun saveStreamSettings(key: String, quality: String, bitrateKbps: Int) {
+        prefs.edit().putString("youtube_key", key).putString("quality", quality)
+            .putInt("bitrate_kbps", bitrateKbps).apply()
     }
 
     private val permissionLauncher = registerForActivityResult(
@@ -113,6 +119,7 @@ class MainActivity : ComponentActivity() {
                 youtubeKey = pendingYoutubeKey,
                 source = StreamService.SOURCE_SCREEN,
                 quality = pendingQuality,
+                bitrateKbps = pendingBitrateKbps,
                 resultCode = result.resultCode,
                 resultData = result.data
             )
@@ -140,13 +147,15 @@ class MainActivity : ComponentActivity() {
                         permissionsGranted = permissionsGranted,
                         initialYoutubeKey = savedStreamKey(),
                         initialQuality = savedQuality(),
+                        initialBitrateKbps = savedBitrateKbps(),
                         onRequestPermissions = { requestPermissionsIfNeeded() },
-                        onStart = { youtubeUrl, youtubeKey, source, quality ->
-                            saveStreamSettings(youtubeKey, quality)
+                        onStart = { youtubeUrl, youtubeKey, source, quality, bitrateKbps ->
+                            saveStreamSettings(youtubeKey, quality, bitrateKbps)
                             if (source == StreamService.SOURCE_SCREEN) {
                                 pendingYoutubeUrl = youtubeUrl
                                 pendingYoutubeKey = youtubeKey
                                 pendingQuality = quality
+                                pendingBitrateKbps = bitrateKbps
                                 val manager = getSystemService(
                                     Context.MEDIA_PROJECTION_SERVICE
                                 ) as MediaProjectionManager
@@ -156,7 +165,8 @@ class MainActivity : ComponentActivity() {
                                     youtubeUrl = youtubeUrl,
                                     youtubeKey = youtubeKey,
                                     source = StreamService.SOURCE_CAMERA,
-                                    quality = quality
+                                    quality = quality,
+                                    bitrateKbps = bitrateKbps
                                 )
                             }
                         },
@@ -177,6 +187,7 @@ class MainActivity : ComponentActivity() {
         youtubeKey: String,
         source: String,
         quality: String = StreamService.QUALITY_720P60,
+        bitrateKbps: Int = 0,
         resultCode: Int = 0,
         resultData: Intent? = null
     ) {
@@ -186,6 +197,7 @@ class MainActivity : ComponentActivity() {
             putExtra(StreamService.EXTRA_YOUTUBE_KEY, youtubeKey)
             putExtra(StreamService.EXTRA_SOURCE, source)
             putExtra(StreamService.EXTRA_QUALITY, quality)
+            putExtra(StreamService.EXTRA_BITRATE, bitrateKbps)
             if (source == StreamService.SOURCE_SCREEN) {
                 putExtra(StreamService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(StreamService.EXTRA_RESULT_DATA, resultData)
@@ -342,8 +354,9 @@ fun LiveStreamScreen(
     permissionsGranted: Boolean,
     initialYoutubeKey: String = "",
     initialQuality: String = StreamService.QUALITY_720P60,
+    initialBitrateKbps: Int = 0,
     onRequestPermissions: () -> Unit,
-    onStart: (String, String, String, String) -> Unit,
+    onStart: (String, String, String, String, Int) -> Unit,
     onStop: () -> Unit
 ) {
     val state by StreamService.state.collectAsState()
@@ -351,6 +364,15 @@ fun LiveStreamScreen(
     var youtubeKey by remember { mutableStateOf(initialYoutubeKey) }
     var source by remember { mutableStateOf(StreamService.SOURCE_SCREEN) }
     var quality by remember { mutableStateOf(initialQuality) }
+    fun defaultMbps(q: String) = if (q == StreamService.QUALITY_1080P30) "10" else "8"
+    var bitrateText by remember {
+        mutableStateOf(
+            if (initialBitrateKbps in 2000..20000) (initialBitrateKbps / 1000).toString()
+            else defaultMbps(initialQuality)
+        )
+    }
+    val bitrateMbps = bitrateText.toIntOrNull() ?: 0
+    val bitrateKbps = (bitrateMbps * 1000).coerceIn(2000, 20000)
     val live = state.isStreaming
     val liveSource = state.source
     val qualityLabel = if (state.quality == StreamService.QUALITY_1080P30) "1920×1080 @ 30fps" else "1280×720 @ 60fps"
@@ -495,16 +517,50 @@ fun LiveStreamScreen(
                         .padding(4.dp)
                 ) {
                     SourceOption(
-                        label = "720p60 · 8 Mbps",
+                        label = "720p60",
                         selected = quality == StreamService.QUALITY_720P60,
-                        onClick = { quality = StreamService.QUALITY_720P60 },
+                        onClick = {
+                            quality = StreamService.QUALITY_720P60
+                            bitrateText = "8"
+                        },
                         modifier = Modifier.weight(1f)
                     )
                     SourceOption(
-                        label = "1080p30 · 10 Mbps",
+                        label = "1080p30",
                         selected = quality == StreamService.QUALITY_1080P30,
-                        onClick = { quality = StreamService.QUALITY_1080P30 },
+                        onClick = {
+                            quality = StreamService.QUALITY_1080P30
+                            bitrateText = "10"
+                        },
                         modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+
+        if (!live) {
+            Column {
+                StreamField(
+                    value = bitrateText,
+                    onValueChange = { bitrateText = it.filter { c -> c.isDigit() }.take(2) },
+                    label = "Bitrate (Mbps)",
+                    placeholder = "8",
+                    keyboardType = KeyboardType.Number
+                )
+                if (bitrateMbps in 1..3) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Below 4 Mbps, fast motion may look blocky.",
+                        fontSize = 12.sp,
+                        color = AccentRed
+                    )
+                } else if (bitrateMbps > 12) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Above 12 Mbps, YouTube re-encodes anyway — mostly wasted bandwidth.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
                     )
                 }
             }
@@ -591,7 +647,7 @@ fun LiveStreamScreen(
             )
         } else {
             Button(
-                onClick = { onStart(youtubeUrl, youtubeKey, source, quality) },
+                onClick = { onStart(youtubeUrl, youtubeKey, source, quality, bitrateKbps) },
                 enabled = youtubeKey.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,

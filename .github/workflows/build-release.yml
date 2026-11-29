@@ -75,7 +75,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="test-build-${{ github.run_number }}"
+          # Release notes are just this build's changes (the commit
+          # subject) — never carried over from previous builds.
+          NOTES="$(git log -1 --format=%s)"
           gh release create "$TAG" \
             --title "Test build #${{ github.run_number }}" \
-            --notes "Automated test build from commit ${{ github.sha }}. Debug APK for arm64-v8a." \
+            --notes "$NOTES" \
             app/build/outputs/apk/debug/app-debug.apk
