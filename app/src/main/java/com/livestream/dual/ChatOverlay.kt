@@ -419,6 +419,11 @@ class ChatOverlay(private val context: Context) {
                 Log.i("ChatOverlay", "IME_HIDE_BEGIN inputFocus=$focusedBeforeHide windowFocus=$windowFocused token=${token.hashCode()} textLength=${input.text.length}")
                 val requested = imm.hideSoftInputFromWindow(token, 0)
                 Log.i("ChatOverlay", "IME_HIDE_REQUEST_RETURNED result=$requested inputFocus=${input.hasFocus()} windowFocus=${rootLayout.hasWindowFocus()}")
+                input.postDelayed({
+                    input.clearFocus()
+                    rootLayout.requestFocus()
+                    Log.i("ChatOverlay", "IME_HIDE_FOCUS_MOVED inputFocus=${input.hasFocus()} rootFocus=${rootLayout.hasFocus()} time=${SystemClock.uptimeMillis()}")
+                }, 120)
             }
         }
         send.setOnClickListener { sendAndDismissIme() }
