@@ -6,6 +6,8 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.util.Log
 import android.util.TypedValue
@@ -46,9 +48,40 @@ class ChatOverlay(private val context: Context) {
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var fullHeightPx = 0
     private var keyboardListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+    private val keyboardHandler = Handler(Looper.getMainLooper())
+    private val keyboardCheck = object : Runnable {
+        override fun run() {
+            adjustHeightForKeyboard("periodic")
+            keyboardHandler.postDelayed(this, 400)
+        }
+    }
 
     val isShowing: Boolean get() = root != null
     val isMinimized: Boolean get() = bubbleView != null
+
+    private fun adjustHeightForKeyboard(source: String) {
+        val p2 = params
+        val r = root
+        if (p2 != null && r != null) {
+            val rect = Rect()
+            r.getWindowVisibleDisplayFrame(rect)
+            val dm2 = context.resources.displayMetrics
+            val screenH = dm2.heightPixels
+            val minH = (120 * dm2.density).toInt()
+            val margin = (8 * dm2.density).toInt()
+            val keyboardH = screenH - rect.bottom
+            val targetH = if (keyboardH > (100 * dm2.density).toInt()) {
+                (rect.bottom - p2.y - margin).coerceAtLeast(minH)
+            } else {
+                fullHeightPx
+            }
+            Log.i("ChatOverlay", "$source visibleBottom=${rect.bottom} screenH=$screenH keyboardH=$keyboardH targetH=$targetH curH=${p2.height}")
+            if (p2.height != targetH) {
+                p2.height = targetH
+                try { windowManager.updateViewLayout(r, p2) } catch (_: Exception) {}
+            }
+        }
+    }
 
     fun show() {
         hideBubble()
@@ -80,30 +113,11 @@ class ChatOverlay(private val context: Context) {
         root = layout
         windowManager.addView(layout, p)
         val listener = ViewTreeObserver.OnGlobalLayoutListener {
-            val p2 = params
-            val r = root
-            if (p2 != null && r != null) {
-                val rect = Rect()
-                r.getWindowVisibleDisplayFrame(rect)
-                val dm2 = context.resources.displayMetrics
-                val screenH = dm2.heightPixels
-                val minH = (120 * dm2.density).toInt()
-                val margin = (8 * dm2.density).toInt()
-                val keyboardH = screenH - rect.bottom
-                val targetH = if (keyboardH > (100 * dm2.density).toInt()) {
-                    (rect.bottom - p2.y - margin).coerceAtLeast(minH)
-                } else {
-                    fullHeightPx
-                }
-                Log.i("ChatOverlay", "layout visibleBottom=${rect.bottom} screenH=$screenH keyboardH=$keyboardH targetH=$targetH curH=${p2.height}")
-                if (p2.height != targetH) {
-                    p2.height = targetH
-                    try { windowManager.updateViewLayout(r, p2) } catch (_: Exception) {}
-                }
-            }
+            adjustHeightForKeyboard("layout")
         }
         keyboardListener = listener
         layout.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        keyboardHandler.postDelayed(keyboardCheck, 400)
         collectJob = scope.launch {
             ChatManager.messages.collectLatest { list ->
                 val rv = recyclerView ?: return@collectLatest
@@ -128,6 +142,7 @@ class ChatOverlay(private val context: Context) {
         collectJob = null
         statusJob = null
         scopeJob.cancel()
+        keyboardHandler.removeCallbacks(keyboardCheck)
         keyboardListener?.let { listener ->
             root?.viewTreeObserver?.removeOnGlobalLayoutListener(listener)
         }
