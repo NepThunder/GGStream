@@ -8,10 +8,12 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -47,12 +49,30 @@ class ChatOverlay(private val context: Context) {
     private var bubbleView: TextView? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var fullHeightPx = 0
+    private var chatInput: EditText? = null
+    private var pollCount = 0
     private var keyboardListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     private val keyboardHandler = Handler(Looper.getMainLooper())
     private val keyboardCheck = object : Runnable {
         override fun run() {
+            val r = root
+            val p = params
+            if (r == null || p == null || !isShowing) {
+                Log.d("ChatOverlay", "poll stopped: root/params/showing invalid")
+                return
+            }
+            pollCount++
+            if (pollCount % 5 == 0) {
+                val rect = Rect()
+                r.getWindowVisibleDisplayFrame(rect)
+                val dm = context.resources.displayMetrics
+                val keyboardH = dm.heightPixels - rect.bottom
+                Log.d("ChatOverlay", "poll alive count=$pollCount height=${p.height} visibleBottom=${rect.bottom} keyboardH=$keyboardH windowFocus=${r.hasWindowFocus()} inputFocus=${chatInput?.hasFocus()}")
+            }
             adjustHeightForKeyboard("periodic")
-            keyboardHandler.postDelayed(this, 400)
+            if (isShowing) {
+                keyboardHandler.postDelayed(this, 400)
+            }
         }
     }
 
@@ -124,6 +144,7 @@ class ChatOverlay(private val context: Context) {
         }
         keyboardListener = listener
         layout.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        keyboardHandler.removeCallbacks(keyboardCheck)
         keyboardHandler.postDelayed(keyboardCheck, 400)
         collectJob = scope.launch {
             ChatManager.messages.collectLatest { list ->
@@ -353,10 +374,12 @@ class ChatOverlay(private val context: Context) {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setSingleLine(true)
             setOnTouchListener { v, event ->
-                if (event.action == MotionEvent.ACTION_DOWN) {
+                if (event.action == MotionEvent.ACTION_UP && !v.hasFocus()) {
                     v.requestFocus()
-                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                    imm.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
+                    v.post {
+                        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                        imm.showSoftInput(v, InputMethodManager.SHOW_IMPLICIT)
+                    }
                 }
                 false
             }
@@ -373,21 +396,13 @@ class ChatOverlay(private val context: Context) {
             lp.leftMargin = dp(density, 8)
             layoutParams = lp
         }
-        val doSend = {
-            val text = input.text.toString().trim()
-            if (text.isNotEmpty()) {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        val sendAndDismissIme = {
+            val message = input.text.toString().trim()
+            if (message.isNotEmpty()) {
                 input.text.clear()
-                input.clearFocus()
-                input.isFocusable = false
-                input.isFocusableInTouchMode = false
-                hideKeyboard(input)
-                rootLayout.requestFocus()
-                rootLayout.postDelayed({
-                    input.isFocusable = true
-                    input.isFocusableInTouchMode = true
-                }, 300)
                 scope.launch(Dispatchers.IO) {
-                    val ok = ChatManager.send(context, text)
+                    val ok = ChatManager.send(context, message)
                     if (!ok) {
                         scope.launch {
                             Toast.makeText(context, "Message failed to send", Toast.LENGTH_SHORT).show()
@@ -395,27 +410,40 @@ class ChatOverlay(private val context: Context) {
                     }
                 }
             }
-        }
-        send.setOnClickListener { doSend() }
-        input.setOnEditorActionListener { _, _, _ ->
-            if (input.text.toString().trim().isEmpty()) {
-                input.clearFocus()
-                input.isFocusable = false
-                input.isFocusableInTouchMode = false
-                hideKeyboard(input)
-                rootLayout.requestFocus()
-                rootLayout.postDelayed({
-                    input.isFocusable = true
-                    input.isFocusableInTouchMode = true
-                }, 300)
+            val token = input.windowToken
+            if (token == null) {
+                Log.w("ChatOverlay", "IME hide skipped: EditText has no window token")
             } else {
-                doSend()
+                val focusedBeforeHide = input.hasFocus()
+                val windowFocused = rootLayout.hasWindowFocus()
+                Log.i("ChatOverlay", "IME_HIDE_BEGIN inputFocus=$focusedBeforeHide windowFocus=$windowFocused token=${token.hashCode()} textLength=${input.text.length}")
+                val requested = imm.hideSoftInputFromWindow(token, 0)
+                Log.i("ChatOverlay", "IME_HIDE_REQUEST_RETURNED result=$requested inputFocus=${input.hasFocus()} windowFocus=${rootLayout.hasWindowFocus()}")
             }
-            true
+        }
+        send.setOnClickListener { sendAndDismissIme() }
+        input.setOnEditorActionListener { _, actionId, event ->
+            val isEnter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+            if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_NULL || isEnter) {
+                sendAndDismissIme()
+                true
+            } else {
+                false
+            }
         }
         inputRow.addView(input)
         inputRow.addView(send)
         rootLayout.addView(inputRow)
+        chatInput = input
+        input.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
+            Log.i("ChatOverlay", "INPUT_FOCUS hasFocus=$hasFocus windowFocus=${rootLayout.hasWindowFocus()} time=${SystemClock.uptimeMillis()}")
+        }
+        rootLayout.onFocusChangeListener = View.OnFocusChangeListener { _, hasFocus ->
+            Log.i("ChatOverlay", "ROOT_FOCUS hasFocus=$hasFocus inputFocus=${input.hasFocus()} time=${SystemClock.uptimeMillis()}")
+        }
+        rootLayout.viewTreeObserver.addOnWindowFocusChangeListener { hasFocus ->
+            Log.i("ChatOverlay", "WINDOW_FOCUS hasFocus=$hasFocus inputFocus=${input.hasFocus()} time=${SystemClock.uptimeMillis()}")
+        }
 
         header.setOnTouchListener(object : View.OnTouchListener {
             private var startX = 0f
@@ -450,14 +478,6 @@ class ChatOverlay(private val context: Context) {
         return rootLayout
     }
 
-    private fun hideKeyboard(view: View) {
-        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.hideSoftInputFromWindow(view.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
-        val r = root
-        if (r != null) {
-            imm.hideSoftInputFromWindow(r.windowToken, InputMethodManager.HIDE_NOT_ALWAYS)
-        }
-    }
 }
 
 private class ChatAdapter : RecyclerView.Adapter<ChatAdapter.VH>() {
