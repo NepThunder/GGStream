@@ -75,8 +75,8 @@ class ChatOverlay(private val context: Context) {
             } else {
                 fullHeightPx
             }
-            Log.i("ChatOverlay", "$source visibleBottom=${rect.bottom} screenH=$screenH keyboardH=$keyboardH targetH=$targetH curH=${p2.height}")
             if (p2.height != targetH) {
+                Log.i("ChatOverlay", "$source resizing ${p2.height} -> $targetH (visibleBottom=${rect.bottom} keyboardH=$keyboardH)")
                 p2.height = targetH
                 try { windowManager.updateViewLayout(r, p2) } catch (_: Exception) {}
             }
@@ -370,6 +370,7 @@ class ChatOverlay(private val context: Context) {
             if (text.isNotEmpty()) {
                 input.text.clear()
                 hideKeyboard(input)
+                input.clearFocus()
                 scope.launch(Dispatchers.IO) {
                     val ok = ChatManager.send(context, text)
                     if (!ok) {
