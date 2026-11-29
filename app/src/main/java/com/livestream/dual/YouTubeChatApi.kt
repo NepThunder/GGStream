@@ -14,9 +14,14 @@ data class BroadcastSnippet(
     @SerializedName("liveChatId") val liveChatId: String? = null
 )
 
+data class BroadcastStatus(
+    @SerializedName("lifeCycleStatus") val lifeCycleStatus: String? = null
+)
+
 data class BroadcastItem(
     @SerializedName("id") val id: String? = null,
-    @SerializedName("snippet") val snippet: BroadcastSnippet? = null
+    @SerializedName("snippet") val snippet: BroadcastSnippet? = null,
+    @SerializedName("status") val status: BroadcastStatus? = null
 )
 
 data class LiveBroadcastsResponse(
@@ -87,9 +92,9 @@ interface YouTubeChatService {
 
     @GET("youtube/v3/liveBroadcasts")
     suspend fun listLiveBroadcasts(
-        @Query("part") part: String = "snippet",
-        @Query("broadcastStatus") broadcastStatus: String = "active",
+        @Query("part") part: String = "snippet,status",
         @Query("mine") mine: Boolean = true,
+        @Query("maxResults") maxResults: Int = 50,
         @Header("Authorization") auth: String
     ): LiveBroadcastsResponse
 

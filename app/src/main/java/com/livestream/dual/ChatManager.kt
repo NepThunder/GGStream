@@ -129,7 +129,11 @@ object ChatManager {
                     }
                     if (liveChatId == null) {
                         val resp = YouTubeChatApi.service.listLiveBroadcasts(auth = "Bearer $token")
-                        val id = resp.items.firstOrNull()?.snippet?.liveChatId
+                        val live = resp.items.firstOrNull {
+                            it.status?.lifeCycleStatus == "live" ||
+                                it.status?.lifeCycleStatus == "liveStarting"
+                        } ?: resp.items.firstOrNull { it.snippet?.liveChatId != null }
+                        val id = live?.snippet?.liveChatId
                         if (id.isNullOrBlank()) {
                             _status.value = "No live broadcast found — chat appears when YouTube sees the stream."
                             delay(15000)
