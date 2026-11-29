@@ -64,7 +64,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.auth.api.signin.GoogleSignIn
+import kotlinx.coroutines.launch
 
 private val Bg = Color(0xFF0E0E0E)
 private val CardBg = Color(0xFF1A1A1A)
@@ -89,6 +91,7 @@ class MainActivity : ComponentActivity() {
     private var ytAccount by mutableStateOf<String?>(null)
     private var overlayGranted by mutableStateOf(false)
     private var chatEnabled by mutableStateOf(true)
+    private var chatError by mutableStateOf<String?>(null)
     private var pendingYoutubeUrl = ""
     private var pendingYoutubeKey = ""
     private var pendingQuality = StreamService.QUALITY_720P60
@@ -129,6 +132,14 @@ class MainActivity : ComponentActivity() {
         startActivity(intent)
     }
 
+    private fun verifyChatAccess() {
+        lifecycleScope.launch {
+            chatError = "Checking YouTube access…"
+            chatError = ChatManager.verifyAccess(this@MainActivity)
+            refreshChatState()
+        }
+    }
+
     private val signInLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -140,13 +151,17 @@ class MainActivity : ComponentActivity() {
             }
         }
         refreshChatState()
+        if (YouTubeAuth.isSignedIn(this)) verifyChatAccess()
     }
 
     private val consentLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) {
+    ) { result ->
         ChatManager.clearConsentIntent()
         refreshChatState()
+        if (result.resultCode == Activity.RESULT_OK && YouTubeAuth.isSignedIn(this)) {
+            verifyChatAccess()
+        }
     }
 
     private val permissionLauncher = registerForActivityResult(
@@ -199,11 +214,13 @@ class MainActivity : ComponentActivity() {
                         ytAccount = ytAccount,
                         overlayGranted = overlayGranted,
                         chatEnabled = chatEnabled,
+                        chatError = chatError,
                         onConnectYouTube = {
                             signInLauncher.launch(YouTubeAuth.signInClient(this).signInIntent)
                         },
                         onDisconnectYouTube = {
                             YouTubeAuth.signOut(this)
+                            chatError = null
                             refreshChatState()
                         },
                         onAllowOverlay = { openOverlaySettings() },
@@ -419,6 +436,7 @@ private fun ChatCard(
     ytAccount: String?,
     overlayGranted: Boolean,
     chatEnabled: Boolean,
+    chatError: String?,
     onConnectYouTube: () -> Unit,
     onDisconnectYouTube: () -> Unit,
     onAllowOverlay: () -> Unit,
@@ -481,6 +499,14 @@ private fun ChatCard(
                 }
             }
             Spacer(Modifier.height(12.dp))
+            if (chatError != null) {
+                Text(
+                    text = chatError,
+                    fontSize = 13.sp,
+                    color = if (chatError.startsWith("Checking")) TextSecondary else AccentRed
+                )
+                Spacer(Modifier.height(12.dp))
+            }
             if (!overlayGranted) {
                 Button(
                     onClick = onAllowOverlay,
@@ -528,6 +554,7 @@ fun LiveStreamScreen(
     ytAccount: String? = null,
     overlayGranted: Boolean = false,
     chatEnabled: Boolean = true,
+    chatError: String? = null,
     onConnectYouTube: () -> Unit = {},
     onDisconnectYouTube: () -> Unit = {},
     onAllowOverlay: () -> Unit = {},
@@ -793,6 +820,7 @@ fun LiveStreamScreen(
             ytAccount = ytAccount,
             overlayGranted = overlayGranted,
             chatEnabled = chatEnabled,
+            chatError = chatError,
             onConnectYouTube = onConnectYouTube,
             onDisconnectYouTube = onDisconnectYouTube,
             onAllowOverlay = onAllowOverlay,
@@ -865,7 +893,7 @@ fun LiveStreamScreen(
 
         Spacer(Modifier.weight(1f))
         Text(
-            text = "YouTube · 1280×720 @ 30fps · 4500 kbps · Audio 128 kbps, 44.1 kHz",
+            text = "YouTube · ${if (quality == StreamService.QUALITY_1080P30) "1920×1080 @ 30fps" else "1280×720 @ 60fps"} · ${bitrateKbps / 1000} Mbps · Audio 160 kbps, 44.1 kHz",
             fontSize = 12.sp,
             color = TextSecondary.copy(alpha = 0.7f)
         )

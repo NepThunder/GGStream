@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import retrofit2.HttpException
 
 object ChatManager {
@@ -36,6 +37,49 @@ object ChatManager {
     private var pageToken: String? = null
     @Volatile
     private var token: String? = null
+
+    suspend fun verifyAccess(context: Context): String? {
+        return try {
+            val t = when (val r = YouTubeAuth.accessToken(context)) {
+                is YouTubeAuth.TokenResult.Ok -> r.token
+                is YouTubeAuth.TokenResult.NeedsConsent -> {
+                    _consentIntent.value = r.intent
+                    return "Approve the YouTube permission to finish connecting."
+                }
+                is YouTubeAuth.TokenResult.Error ->
+                    return "Could not get a YouTube token: ${r.message}"
+            }
+            YouTubeChatApi.service.listLiveBroadcasts(auth = "Bearer $t")
+            null
+        } catch (e: HttpException) {
+            youtubeErrorMessage(e)
+        } catch (e: Exception) {
+            e.message ?: "Could not reach YouTube"
+        }
+    }
+
+    fun youtubeErrorMessage(e: HttpException): String {
+        val (reason, msg) = try {
+            val body = e.response()?.errorBody()?.string()
+            val err = body?.let { JSONObject(it) }?.optJSONObject("error")
+            val m = err?.optString("message")
+            val r = err?.optJSONArray("errors")?.optJSONObject(0)?.optString("reason")
+            r to m
+        } catch (_: Exception) {
+            null to null
+        }
+        return when (reason) {
+            "insufficientPermissions" ->
+                "The YouTube permission wasn't granted. Disconnect and reconnect, and allow the YouTube permission."
+            "accessNotConfigured" ->
+                "YouTube Data API isn't enabled on this Google Cloud project. Enable it in Google Cloud Console, then reconnect."
+            "quotaExceeded" -> "YouTube API quota is used up for today."
+            "authError" ->
+                "YouTube rejected the sign-in token. Disconnect and reconnect YouTube."
+            else -> if (msg != null) "YouTube error (${e.code()}): $msg"
+                else "YouTube error: HTTP ${e.code()}"
+        }
+    }
 
     fun start(context: Context, scope: CoroutineScope) {
         stop()
@@ -112,10 +156,8 @@ object ChatManager {
                     if (e.code() == 401 || e.code() == 403) {
                         token?.let { YouTubeAuth.clearToken(context, it) }
                         token = null
-                        _status.value = "Chat sign-in expired — reconnecting…"
-                    } else {
-                        _status.value = "Chat error: HTTP ${e.code()}"
                     }
+                    _status.value = youtubeErrorMessage(e)
                     delay(backoffMs)
                     backoffMs = minOf(backoffMs * 2, 60000)
                 } catch (e: Exception) {

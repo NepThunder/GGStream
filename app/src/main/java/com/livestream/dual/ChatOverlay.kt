@@ -38,10 +38,14 @@ class ChatOverlay(private val context: Context) {
     private var statusJob: Job? = null
     private val scopeJob = Job()
     private val scope = CoroutineScope(Dispatchers.Main + scopeJob)
+    private var bubbleView: TextView? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
 
     val isShowing: Boolean get() = root != null
+    val isMinimized: Boolean get() = bubbleView != null
 
     fun show() {
+        hideBubble()
         if (root != null) return
         val dm = context.resources.displayMetrics
         val widthPx = (340 * dm.density).toInt()
@@ -99,6 +103,114 @@ class ChatOverlay(private val context: Context) {
         adapter = null
         recyclerView = null
         statusView = null
+        hideBubble()
+    }
+
+    fun minimize() {
+        collectJob?.cancel()
+        statusJob?.cancel()
+        collectJob = null
+        statusJob = null
+        root?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+        root = null
+        params = null
+        adapter = null
+        recyclerView = null
+        statusView = null
+        showBubble()
+    }
+
+    private fun showBubble() {
+        if (bubbleView != null) return
+        val dm = context.resources.displayMetrics
+        val density = dm.density
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else
+                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = (16 * density).toInt()
+            y = (80 * density).toInt()
+        }
+        bubbleParams = p
+        val bubble = TextView(context).apply {
+            text = "Chat"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(density, 16), dp(density, 10), dp(density, 16), dp(density, 10))
+            background = roundedBg(Color.parseColor("#FF3B30"), 24f, density)
+        }
+        bubble.setOnTouchListener(object : View.OnTouchListener {
+            private var downX = 0f
+            private var downY = 0f
+            private var startParamX = 0
+            private var startParamY = 0
+            private var moved = false
+
+            override fun onTouch(v: View, event: MotionEvent): Boolean {
+                val bp = bubbleParams ?: return false
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX
+                        downY = event.rawY
+                        startParamX = bp.x
+                        startParamY = bp.y
+                        moved = false
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - downX).toInt()
+                        val dy = (event.rawY - downY).toInt()
+                        if (kotlin.math.abs(dx) > 8 || kotlin.math.abs(dy) > 8) moved = true
+                        if (moved) {
+                            bp.x = startParamX + dx
+                            bp.y = startParamY + dy
+                            try {
+                                windowManager.updateViewLayout(bubble, bp)
+                            } catch (_: Exception) {
+                            }
+                        }
+                        return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!moved) show()
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+        bubbleView = bubble
+        try {
+            windowManager.addView(bubble, p)
+        } catch (_: Exception) {
+            bubbleView = null
+            bubbleParams = null
+        }
+    }
+
+    private fun hideBubble() {
+        bubbleView?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+        bubbleView = null
+        bubbleParams = null
     }
 
     private fun dp(density: Float, v: Int): Int = (v * density).toInt()
@@ -133,7 +245,7 @@ class ChatOverlay(private val context: Context) {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             background = null
             setPadding(dp(density, 8), 0, dp(density, 8), 0)
-            setOnClickListener { hide() }
+            setOnClickListener { minimize() }
         }
         header.addView(title)
         header.addView(close)
