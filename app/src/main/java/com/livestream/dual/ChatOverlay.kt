@@ -6,8 +6,6 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.text.InputType
 import android.util.Log
@@ -50,32 +48,8 @@ class ChatOverlay(private val context: Context) {
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var fullHeightPx = 0
     private var chatInput: EditText? = null
-    private var pollCount = 0
     private var isDragging = false
     private var keyboardListener: ViewTreeObserver.OnGlobalLayoutListener? = null
-    private val keyboardHandler = Handler(Looper.getMainLooper())
-    private val keyboardCheck = object : Runnable {
-        override fun run() {
-            val r = root
-            val p = params
-            if (r == null || p == null || !isShowing) {
-                Log.d("ChatOverlay", "poll stopped: root/params/showing invalid")
-                return
-            }
-            pollCount++
-            if (pollCount % 5 == 0) {
-                val rect = Rect()
-                r.getWindowVisibleDisplayFrame(rect)
-                val dm = context.resources.displayMetrics
-                val keyboardH = dm.heightPixels - rect.bottom
-                Log.d("ChatOverlay", "poll alive count=$pollCount height=${p.height} visibleBottom=${rect.bottom} keyboardH=$keyboardH windowFocus=${r.hasWindowFocus()} inputFocus=${chatInput?.hasFocus()}")
-            }
-            adjustHeightForKeyboard("periodic")
-            if (isShowing) {
-                keyboardHandler.postDelayed(this, 400)
-            }
-        }
-    }
 
     val isShowing: Boolean get() = root != null
     val isMinimized: Boolean get() = bubbleView != null
@@ -90,7 +64,7 @@ class ChatOverlay(private val context: Context) {
             val dm2 = context.resources.displayMetrics
             val screenH = dm2.heightPixels
             fullHeightPx = computeFullHeightPx(screenH, dm2.density)
-            val targetH = computeTargetHeight(rect.bottom, screenH, p2.y, fullHeightPx, dm2.density)
+            val targetH = computeTargetHeight(rect.bottom, screenH, p2.y, fullHeightPx, p2.height, dm2.density)
             if (p2.height != targetH) {
                 Log.i("ChatOverlay", "$source resizing ${p2.height} -> $targetH (visibleBottom=${rect.bottom} keyboardH=${screenH - rect.bottom})")
                 p2.height = targetH
@@ -131,8 +105,6 @@ class ChatOverlay(private val context: Context) {
         }
         keyboardListener = listener
         layout.viewTreeObserver.addOnGlobalLayoutListener(listener)
-        keyboardHandler.removeCallbacks(keyboardCheck)
-        keyboardHandler.postDelayed(keyboardCheck, 400)
         collectJob = scope.launch {
             ChatManager.messages.collectLatest { list ->
                 val rv = recyclerView ?: return@collectLatest
@@ -157,7 +129,6 @@ class ChatOverlay(private val context: Context) {
         collectJob = null
         statusJob = null
         scopeJob.cancel()
-        keyboardHandler.removeCallbacks(keyboardCheck)
         keyboardListener?.let { listener ->
             root?.viewTreeObserver?.removeOnGlobalLayoutListener(listener)
         }
@@ -350,7 +321,6 @@ class ChatOverlay(private val context: Context) {
             setPadding(0, dp(density, 8), 0, 0)
         }
         var focusMoveRunnable: Runnable? = null
-        var conditionalRestoreRunnable: Runnable? = null
         val input = EditText(context).apply {
             hint = "Chat…"
             setHintTextColor(Color.parseColor("#666666"))
@@ -365,7 +335,6 @@ class ChatOverlay(private val context: Context) {
             setOnTouchListener { v, event ->
                 if (event.action == MotionEvent.ACTION_UP && !v.hasFocus()) {
                     focusMoveRunnable?.let { v.removeCallbacks(it) }
-                    conditionalRestoreRunnable?.let { rootLayout.removeCallbacks(it) }
                     v.requestFocus()
                     v.post {
                         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -393,33 +362,6 @@ class ChatOverlay(private val context: Context) {
             rootLayout.requestFocus()
             Log.i("ChatOverlay", "IME_HIDE_FOCUS_MOVED inputFocus=${input.hasFocus()} rootFocus=${rootLayout.hasFocus()} time=${SystemClock.uptimeMillis()}")
         }
-        conditionalRestoreRunnable = Runnable {
-            val p2 = params
-            val r = root
-            if (p2 != null && r != null) {
-                val dm = context.resources.displayMetrics
-                val screenH = dm.heightPixels
-                val rect = Rect()
-                r.getWindowVisibleDisplayFrame(rect)
-                val keyboardH = screenH - rect.bottom
-                if (!shouldRestoreHeight(input.hasFocus(), keyboardH, dm.density)) {
-                    if (input.hasFocus()) {
-                        Log.i("ChatOverlay", "Conditional restore skipped: input has focus (user typing again)")
-                    } else {
-                        Log.i("ChatOverlay", "Conditional restore aborted: keyboard is still open (keyboardH=$keyboardH)")
-                    }
-                    return@Runnable
-                }
-                val targetH = computeFullHeightPx(screenH, dm.density)
-                if (p2.height != targetH) {
-                    Log.i("ChatOverlay", "Conditional restore: keyboard closed, resizing ${p2.height} -> $targetH")
-                    p2.height = targetH
-                    try {
-                        windowManager.updateViewLayout(r, p2)
-                    } catch (_: Exception) {}
-                }
-            }
-        }
         val sendAndDismissIme = {
             val message = input.text.toString().trim()
             if (message.isNotEmpty()) {
@@ -443,9 +385,7 @@ class ChatOverlay(private val context: Context) {
                 val requested = imm.hideSoftInputFromWindow(token, 0)
                 Log.i("ChatOverlay", "IME_HIDE_REQUEST_RETURNED result=$requested inputFocus=${input.hasFocus()} windowFocus=${rootLayout.hasWindowFocus()}")
                 focusMoveRunnable?.let { input.removeCallbacks(it) }
-                conditionalRestoreRunnable?.let { rootLayout.removeCallbacks(it) }
                 focusMoveRunnable?.let { input.postDelayed(it, 120) }
-                conditionalRestoreRunnable?.let { rootLayout.postDelayed(it, 350) }
             }
         }
         send.setOnClickListener { sendAndDismissIme() }
