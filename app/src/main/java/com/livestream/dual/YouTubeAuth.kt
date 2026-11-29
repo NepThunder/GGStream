@@ -61,6 +61,7 @@ object YouTubeAuth {
             .appendQueryParameter("code_challenge_method", "S256")
             .appendQueryParameter("access_type", "offline")
             .appendQueryParameter("prompt", "consent")
+            .appendQueryParameter("state", state)
             .build()
 
     fun saveAuthRequest(context: Context, verifier: String, state: String) {
