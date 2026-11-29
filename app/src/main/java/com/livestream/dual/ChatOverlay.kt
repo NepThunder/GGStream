@@ -180,7 +180,7 @@ class ChatOverlay(private val context: Context) {
                         val dy = (event.rawY - downY).toInt()
                         if (kotlin.math.abs(dx) > 8 || kotlin.math.abs(dy) > 8) moved = true
                         if (moved) {
-                            bp.x = startParamX + dx
+                            bp.x = startParamX - dx
                             bp.y = startParamY + dy
                             try {
                                 windowManager.updateViewLayout(bubble, bp)
@@ -350,7 +350,7 @@ class ChatOverlay(private val context: Context) {
                         return true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        p.x = startParamX + (event.rawX - startX).toInt()
+                        p.x = startParamX - (event.rawX - startX).toInt()
                         p.y = startParamY + (event.rawY - startY).toInt()
                         try {
                             windowManager.updateViewLayout(root, p)
