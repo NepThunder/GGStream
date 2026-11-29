@@ -12,6 +12,7 @@ import java.security.SecureRandom
 object YouTubeAuth {
     const val YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube"
     const val WEB_CLIENT_ID = "893961633556-9m1i45v6r47q0lp7vdk0id8cmsc9js67.apps.googleusercontent.com"
+    private const val WEB_CLIENT_SECRET = "REMOVED_SECRET"
     const val REDIRECT_URI = "https://postschedulerapp.netlify.app/oauth2callback"
     private const val AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 
@@ -99,6 +100,7 @@ object YouTubeAuth {
                 val resp = YouTubeOAuthApi.service.exchangeCode(
                     code = code,
                     clientId = WEB_CLIENT_ID,
+                    clientSecret = WEB_CLIENT_SECRET,
                     redirectUri = REDIRECT_URI,
                     codeVerifier = verifier
                 )
@@ -115,6 +117,10 @@ object YouTubeAuth {
                 )
                 Log.d("YouTubeAuth", "Token exchange succeeded (refresh token present: ${resp.refreshToken != null})")
                 true
+            } catch (e: retrofit2.HttpException) {
+                val body = try { e.response()?.errorBody()?.string() } catch (_: Exception) { null }
+                Log.e("YouTubeAuth", "Token exchange failed HTTP ${e.code()}: $body")
+                false
             } catch (e: Exception) {
                 Log.e("YouTubeAuth", "Token exchange failed", e)
                 false
@@ -152,7 +158,8 @@ object YouTubeAuth {
         return try {
             val resp = YouTubeOAuthApi.service.refreshToken(
                 refreshToken = refresh,
-                clientId = WEB_CLIENT_ID
+                clientId = WEB_CLIENT_ID,
+                clientSecret = WEB_CLIENT_SECRET
             )
             val access = resp.accessToken
             if (access == null) {
