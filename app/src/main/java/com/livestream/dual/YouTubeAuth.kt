@@ -2,6 +2,7 @@ package com.livestream.dual
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.UserRecoverableAuthException
 import com.google.android.gms.auth.api.signin.GoogleSignIn
@@ -73,6 +74,16 @@ object YouTubeAuth {
         try {
             GoogleAuthUtil.clearToken(context, token)
         } catch (_: Exception) {
+        }
+    }
+
+    suspend fun clearCachedToken(context: Context) {
+        val result = accessToken(context)
+        if (result is TokenResult.Ok) {
+            clearToken(context, result.token)
+            Log.d("YouTubeAuth", "Cleared cached OAuth token")
+        } else {
+            Log.d("YouTubeAuth", "No cached token to clear ($result)")
         }
     }
 }

@@ -56,8 +56,12 @@ object ChatManager {
                         ?: sn.thumbnails?.default?.url
                         ?: sn.thumbnails?.high?.url
                 )
+                Log.d("ChatManager", "Channel fetched: $title ${sn.customUrl}")
+            } else {
+                Log.w("ChatManager", "channels.list returned no channel")
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e("ChatManager", "Channel fetch failed", e)
         }
     }
 

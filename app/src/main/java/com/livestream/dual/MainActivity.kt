@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -140,9 +141,20 @@ class MainActivity : ComponentActivity() {
     private fun switchYouTubeChannel() {
         chatError = null
         ytChannel = null
-        YouTubeAuth.revokeAccess(this).addOnCompleteListener {
-            refreshChatState()
-            signInLauncher.launch(YouTubeAuth.signInClient(this).signInIntent)
+        Log.d("YouTubeAuth", "Switch channel tapped")
+        lifecycleScope.launch {
+            YouTubeAuth.clearCachedToken(this@MainActivity)
+            YouTubeAuth.revokeAccess(this@MainActivity).addOnCompleteListener { task ->
+                Log.d("YouTubeAuth", "revokeAccess done, success=${task.isSuccessful}")
+                YouTubeAuth.signInClient(this@MainActivity).signOut()
+                    .addOnCompleteListener {
+                        Log.d("YouTubeAuth", "signOut done, launching sign-in")
+                        refreshChatState()
+                        signInLauncher.launch(
+                            YouTubeAuth.signInClient(this@MainActivity).signInIntent
+                        )
+                    }
+            }
         }
     }
 
@@ -157,12 +169,18 @@ class MainActivity : ComponentActivity() {
     private val signInLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        Log.d("YouTubeAuth", "Sign-in result: code=${result.resultCode}")
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             try {
                 val account = GoogleSignIn.getSignedInAccountFromIntent(result.data).result
+                Log.d("YouTubeAuth", "Signed in as ${account?.email}")
                 YouTubeAuth.saveAccountEmail(this, account?.email)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.e("YouTubeAuth", "Sign-in failed", e)
+                chatError = "YouTube sign-in failed: ${e.message}"
             }
+        } else {
+            Log.d("YouTubeAuth", "Sign-in cancelled or failed (code=${result.resultCode})")
         }
         refreshChatState()
         if (YouTubeAuth.isSignedIn(this)) verifyChatAccess()
@@ -546,13 +564,6 @@ private fun ChatCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(
-                            text = ytAccount,
-                            fontSize = 12.sp,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         TextButton(onClick = onSwitchChannel) {
