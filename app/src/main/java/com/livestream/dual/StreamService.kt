@@ -64,6 +64,7 @@ class StreamService : Service() {
     companion object {
         const val ACTION_START = "com.livestream.dual.ACTION_START"
         const val ACTION_STOP = "com.livestream.dual.ACTION_STOP"
+        const val ACTION_SHOW_CHAT = "com.livestream.dual.ACTION_SHOW_CHAT"
         const val EXTRA_YOUTUBE_URL = "youtube_url"
         const val EXTRA_YOUTUBE_KEY = "youtube_key"
         const val EXTRA_SOURCE = "source"
@@ -114,6 +115,7 @@ class StreamService : Service() {
     private var statsJob: Job? = null
     private var keyframeJob: Job? = null
     private var chatOverlay: ChatOverlay? = null
+    private var chatAvailable = false
     private var libLoaded = false
     private val videoFramesPushed = AtomicLong(0)
     private val audioFramesPushed = AtomicLong(0)
@@ -136,6 +138,10 @@ class StreamService : Service() {
                 stopStreaming()
                 stopSelf()
                 return START_NOT_STICKY
+            }
+            ACTION_SHOW_CHAT -> {
+                showChatOverlay()
+                return START_STICKY
             }
             ACTION_START -> {
                 if (running.get()) return START_STICKY
@@ -518,8 +524,15 @@ class StreamService : Service() {
         if (!enabled) { Log.d("StreamService", "chat disabled in prefs"); return }
         if (!YouTubeAuth.isSignedIn(this)) { Log.d("StreamService", "chat not starting: not signed in"); return }
         if (!Settings.canDrawOverlays(this)) { Log.d("StreamService", "chat not starting: no overlay permission"); return }
-        Log.d("StreamService", "starting chat overlay")
+        chatAvailable = true
+        Log.d("StreamService", "chat polling started; overlay hidden until user taps Show chat")
         ChatManager.start(applicationContext, scope)
+        updateNotification("Live — tap Show chat in the notification to open chat")
+    }
+
+    private fun showChatOverlay() {
+        if (!chatAvailable) return
+        if (chatOverlay?.isShowing == true) return
         Handler(Looper.getMainLooper()).post {
             try {
                 val overlay = ChatOverlay(this)
@@ -532,6 +545,7 @@ class StreamService : Service() {
     }
 
     private fun stopChat() {
+        chatAvailable = false
         ChatManager.stop()
         Handler(Looper.getMainLooper()).post {
             try {
@@ -623,13 +637,21 @@ class StreamService : Service() {
             this, 0, stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .addAction(android.R.drawable.ic_media_pause, "Stop", stopPending)
             .setOngoing(true)
-            .build()
+        if (chatAvailable) {
+            val chatIntent = Intent(this, StreamService::class.java).apply { action = ACTION_SHOW_CHAT }
+            val chatPending = PendingIntent.getService(
+                this, 1, chatIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(android.R.drawable.ic_dialog_email, "Show chat", chatPending)
+        }
+        return builder.build()
     }
 
     private fun updateNotification(text: String) {
