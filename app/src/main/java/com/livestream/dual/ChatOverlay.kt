@@ -295,8 +295,13 @@ class ChatOverlay(private val context: Context) {
             setOnTouchListener { v, event ->
                 if (event.action == MotionEvent.ACTION_DOWN) {
                     setFocusable(true)
-                    v.requestFocus()
-                    showKeyboard(v)
+                    v.post {
+                        if (!v.requestFocus()) {
+                            v.postDelayed({ if (v.requestFocus()) showKeyboard(v) }, 100)
+                        } else {
+                            showKeyboard(v)
+                        }
+                    }
                 }
                 false
             }
