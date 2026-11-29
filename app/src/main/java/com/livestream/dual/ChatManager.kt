@@ -135,6 +135,7 @@ object ChatManager {
                         } ?: resp.items.firstOrNull { it.snippet?.liveChatId != null }
                         val id = live?.snippet?.liveChatId
                         if (id.isNullOrBlank()) {
+                            Log.d("ChatManager", "no live broadcast found yet, retrying in 15s")
                             _status.value = "No live broadcast found — chat appears when YouTube sees the stream."
                             delay(15000)
                             continue

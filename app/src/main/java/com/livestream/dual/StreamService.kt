@@ -515,9 +515,10 @@ class StreamService : Service() {
     private fun startChatIfEnabled() {
         val enabled = getSharedPreferences("stream_prefs", MODE_PRIVATE)
             .getBoolean("chat_overlay_enabled", true)
-        if (!enabled) return
-        if (!YouTubeAuth.isSignedIn(this)) return
-        if (!Settings.canDrawOverlays(this)) return
+        if (!enabled) { Log.d("StreamService", "chat disabled in prefs"); return }
+        if (!YouTubeAuth.isSignedIn(this)) { Log.d("StreamService", "chat not starting: not signed in"); return }
+        if (!Settings.canDrawOverlays(this)) { Log.d("StreamService", "chat not starting: no overlay permission"); return }
+        Log.d("StreamService", "starting chat overlay")
         ChatManager.start(applicationContext, scope)
         Handler(Looper.getMainLooper()).post {
             try {
