@@ -68,9 +68,20 @@ data class SendMessageRequest(
     @SerializedName("snippet") val snippet: SendSnippet
 )
 
+data class ChannelThumbnail(
+    @SerializedName("url") val url: String? = null
+)
+
+data class ChannelThumbnails(
+    @SerializedName("default") val default: ChannelThumbnail? = null,
+    @SerializedName("medium") val medium: ChannelThumbnail? = null,
+    @SerializedName("high") val high: ChannelThumbnail? = null
+)
+
 data class ChannelSnippet(
     @SerializedName("title") val title: String? = null,
-    @SerializedName("customUrl") val customUrl: String? = null
+    @SerializedName("customUrl") val customUrl: String? = null,
+    @SerializedName("thumbnails") val thumbnails: ChannelThumbnails? = null
 )
 
 data class ChannelItem(

@@ -55,16 +55,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import coil.compose.AsyncImage
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import kotlinx.coroutines.launch
 
@@ -89,7 +88,7 @@ private val AppColors = darkColorScheme(
 class MainActivity : ComponentActivity() {
     private var permissionsGranted by mutableStateOf(false)
     private var ytAccount by mutableStateOf<String?>(null)
-    private var ytChannel by mutableStateOf<String?>(null)
+    private var ytChannel by mutableStateOf<ChatManager.ChannelInfo?>(null)
     private var overlayGranted by mutableStateOf(false)
     private var chatEnabled by mutableStateOf(true)
     private var chatError by mutableStateOf<String?>(null)
@@ -206,6 +205,9 @@ class MainActivity : ComponentActivity() {
         checkPermissions()
         requestPermissionsIfNeeded()
         refreshChatState()
+        if (YouTubeAuth.isSignedIn(this) && ChatManager.channel.value == null) {
+            verifyChatAccess()
+        }
         setContent {
             MaterialTheme(colorScheme = AppColors) {
                 Surface(
@@ -216,9 +218,9 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(consentIntent) {
                         consentIntent?.let { consentLauncher.launch(it) }
                     }
-                    val channelName by ChatManager.channelName.collectAsState()
-                    LaunchedEffect(channelName) {
-                        ytChannel = channelName
+                    val channel by ChatManager.channel.collectAsState()
+                    LaunchedEffect(channel) {
+                        ytChannel = channel
                     }
                     LiveStreamScreen(
                         permissionsGranted = permissionsGranted,
@@ -451,7 +453,7 @@ private fun StreamField(
 @Composable
 private fun ChatCard(
     ytAccount: String?,
-    ytChannel: String?,
+    ytChannel: ChatManager.ChannelInfo?,
     overlayGranted: Boolean,
     chatEnabled: Boolean,
     chatError: String?,
@@ -494,26 +496,58 @@ private fun ChatCard(
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (ytChannel != null) {
+                        if (ytChannel.avatarUrl != null) {
+                            AsyncImage(
+                                model = ytChannel.avatarUrl,
+                                contentDescription = "Channel avatar",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .background(AccentRed, CircleShape)
+                            ) {
+                                Text(
+                                    text = ytChannel.title.firstOrNull()?.toString() ?: "?",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Connected",
-                            fontSize = 12.sp,
-                            color = TextSecondary
-                        )
-                        Text(
-                            text = ytAccount,
-                            fontSize = 14.sp,
+                            text = ytChannel?.title ?: "Connected",
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        if (ytChannel != null) {
-                            Spacer(Modifier.height(2.dp))
+                        if (ytChannel?.handle != null) {
                             Text(
-                                text = "Channel: $ytChannel",
+                                text = ytChannel.handle,
                                 fontSize = 13.sp,
-                                color = TextSecondary
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Text(
+                            text = ytAccount,
+                            fontSize = 12.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         TextButton(onClick = onSwitchChannel) {
@@ -589,7 +623,7 @@ fun LiveStreamScreen(
     initialQuality: String = StreamService.QUALITY_720P60,
     initialBitrateKbps: Int = 0,
     ytAccount: String? = null,
-    ytChannel: String? = null,
+    ytChannel: ChatManager.ChannelInfo? = null,
     overlayGranted: Boolean = false,
     chatEnabled: Boolean = true,
     chatError: String? = null,

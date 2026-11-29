@@ -38,13 +38,25 @@ object ChatManager {
     @Volatile
     private var token: String? = null
 
-    private val _channelName = MutableStateFlow<String?>(null)
-    val channelName: StateFlow<String?> = _channelName.asStateFlow()
+    data class ChannelInfo(val title: String, val handle: String?, val avatarUrl: String?)
 
-    private suspend fun refreshChannelName(token: String) {
+    private val _channel = MutableStateFlow<ChannelInfo?>(null)
+    val channel: StateFlow<ChannelInfo?> = _channel.asStateFlow()
+
+    private suspend fun refreshChannel(token: String) {
         try {
             val resp = YouTubeChatApi.service.listMyChannel(auth = "Bearer $token")
-            _channelName.value = resp.items.firstOrNull()?.snippet?.title
+            val sn = resp.items.firstOrNull()?.snippet
+            val title = sn?.title
+            if (title != null) {
+                _channel.value = ChannelInfo(
+                    title = title,
+                    handle = sn.customUrl,
+                    avatarUrl = sn.thumbnails?.medium?.url
+                        ?: sn.thumbnails?.default?.url
+                        ?: sn.thumbnails?.high?.url
+                )
+            }
         } catch (_: Exception) {
         }
     }
@@ -61,7 +73,7 @@ object ChatManager {
                     return "Could not get a YouTube token: ${r.message}"
             }
             YouTubeChatApi.service.listLiveBroadcasts(auth = "Bearer $t")
-            refreshChannelName(t)
+            refreshChannel(t)
             null
         } catch (e: HttpException) {
             youtubeErrorMessage(e)
@@ -107,7 +119,7 @@ object ChatManager {
                             is YouTubeAuth.TokenResult.Ok -> {
                                 token = r.token
                                 _consentIntent.value = null
-                                refreshChannelName(r.token)
+                                refreshChannel(r.token)
                             }
                             is YouTubeAuth.TokenResult.NeedsConsent -> {
                                 if (r.intent == null) {
