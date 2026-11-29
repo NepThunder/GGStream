@@ -116,6 +116,27 @@ class StreamService : Service() {
     private var keyframeJob: Job? = null
     private var chatOverlay: ChatOverlay? = null
     private var chatAvailable = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) { Log.i("StreamService", "DISP added $id") }
+        override fun onDisplayRemoved(id: Int) { Log.i("StreamService", "DISP removed $id") }
+        override fun onDisplayChanged(id: Int) {
+            displayManager.getDisplay(id)?.let {
+                Log.i("StreamService", "DISP changed $id rot=${it.rotation} state=${it.state} hz=${it.refreshRate}")
+            }
+        }
+    }
+    private var tinyKeyframes = 0
+    private fun watchBlank(bytes: Int, keyframe: Boolean) {
+        if (!keyframe) return
+        if (bytes < 5_000) {
+            if (++tinyKeyframes == 2) Log.w("StreamService", "BLANK_SUSPECT keyframe=$bytes B")
+        } else {
+            if (tinyKeyframes >= 2) Log.w("StreamService", "BLANK_CLEARED")
+            tinyKeyframes = 0
+        }
+    }
     private var libLoaded = false
     private val videoFramesPushed = AtomicLong(0)
     private val audioFramesPushed = AtomicLong(0)
@@ -207,12 +228,19 @@ class StreamService : Service() {
                         mediaProjection = projection
                         projection.registerCallback(object : MediaProjection.Callback() {
                             override fun onStop() {
+                                Log.i("StreamService", "MP onStop")
                                 if (running.get()) {
                                     stopStreaming()
                                     stopSelf()
                                 }
                             }
-                        }, null)
+                            override fun onCapturedContentResize(width: Int, height: Int) {
+                                Log.i("StreamService", "MP contentResize ${width}x$height")
+                            }
+                            override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                                Log.i("StreamService", "MP contentVisible=$isVisible")
+                            }
+                        }, mainHandler)
                     } catch (e: Exception) {
                         updateState {
                             it.copy(
@@ -281,6 +309,7 @@ class StreamService : Service() {
                         if (n == 1L || n % 300L == 0L || isKeyframe) {
                             Log.i("StreamService", "video frame #$n rawPtsUs=$ptsUs baseUs=$videoPtsBaseUs relMs=$relMs bytes=${data.size} keyframe=$isKeyframe")
                         }
+                        watchBlank(data.size, isKeyframe)
                         pushEncodedVideoPacket(
                             StreamTarget.YOU_TUBE, data,
                             relMs.toUInt(), 0, isKeyframe
@@ -365,6 +394,10 @@ class StreamService : Service() {
                     return
                 }
                 val dpi = resources.displayMetrics.densityDpi
+                try {
+                    displayManager.registerDisplayListener(displayListener, mainHandler)
+                } catch (_: Exception) {
+                }
                 virtualDisplay = try {
                     projection.createVirtualDisplay(
                         "LiveStream",
@@ -564,6 +597,10 @@ class StreamService : Service() {
         statsJob = null
         keyframeJob = null
         audioRunning = false
+        try {
+            displayManager.unregisterDisplayListener(displayListener)
+        } catch (_: Exception) {
+        }
         try {
             virtualDisplay?.release()
         } catch (_: Exception) {
