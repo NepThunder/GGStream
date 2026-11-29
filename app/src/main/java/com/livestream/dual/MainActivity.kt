@@ -67,10 +67,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import coil.compose.AsyncImage
-import com.google.android.gms.auth.api.signin.GoogleSignIn
 import kotlinx.coroutines.launch
 
 private val Bg = Color(0xFF0E0E0E)
@@ -93,7 +93,7 @@ private val AppColors = darkColorScheme(
 
 class MainActivity : ComponentActivity() {
     private var permissionsGranted by mutableStateOf(false)
-    private var ytAccount by mutableStateOf<String?>(null)
+    private var ytSignedIn by mutableStateOf(false)
     private var ytChannel by mutableStateOf<ChatManager.ChannelInfo?>(null)
     private var overlayGranted by mutableStateOf(false)
     private var chatEnabled by mutableStateOf(true)
@@ -124,8 +124,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshChatState() {
-        ytAccount = YouTubeAuth.signedInAccount(this)?.email
-            ?: YouTubeAuth.savedAccountEmail(this)
+        ytSignedIn = YouTubeAuth.isSignedIn(this)
         overlayGranted = Settings.canDrawOverlays(this)
         chatEnabled = savedChatEnabled()
     }
@@ -138,25 +137,51 @@ class MainActivity : ComponentActivity() {
         startActivity(intent)
     }
 
-    private fun switchYouTubeChannel() {
+    private fun launchWebAuth() {
         chatError = null
         ytChannel = null
         ChatManager.clearChannel()
-        Log.d("YouTubeAuth", "Switch channel tapped")
-        lifecycleScope.launch {
-            YouTubeAuth.clearCachedToken(this@MainActivity)
-            YouTubeAuth.revokeAccess(this@MainActivity).addOnCompleteListener { task ->
-                Log.d("YouTubeAuth", "revokeAccess done, success=${task.isSuccessful}")
-                YouTubeAuth.signInClient(this@MainActivity).signOut()
-                    .addOnCompleteListener {
-                        Log.d("YouTubeAuth", "signOut done, launching sign-in")
-                        refreshChatState()
-                        signInLauncher.launch(
-                            YouTubeAuth.signInClient(this@MainActivity).signInIntent
-                        )
-                    }
-            }
+        val verifier = YouTubeAuth.generateCodeVerifier()
+        val state = YouTubeAuth.generateState()
+        YouTubeAuth.saveAuthRequest(this, verifier, state)
+        val uri = YouTubeAuth.buildAuthUri(YouTubeAuth.codeChallenge(verifier), state)
+        Log.d("YouTubeAuth", "Launching web sign-in")
+        CustomTabsIntent.Builder().build().launchUrl(this, uri)
+    }
+
+    private fun handleOAuthRedirect(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.host != "postschedulerapp.netlify.app" || data.path != "/oauth2callback") return
+        val error = data.getQueryParameter("error")
+        if (error != null) {
+            Log.e("YouTubeAuth", "OAuth redirect error: $error")
+            chatError = "YouTube sign-in failed: $error"
+            return
         }
+        val code = data.getQueryParameter("code") ?: return
+        val (verifier, savedState) = YouTubeAuth.takeAuthRequest(this)
+        val returnedState = data.getQueryParameter("state")
+        if (verifier == null || savedState == null || returnedState != savedState) {
+            Log.e("YouTubeAuth", "OAuth state mismatch — ignoring redirect")
+            chatError = "YouTube sign-in failed: please try again."
+            return
+        }
+        Log.d("YouTubeAuth", "OAuth code received, exchanging for tokens")
+        lifecycleScope.launch {
+            chatError = "Checking YouTube access…"
+            if (YouTubeAuth.exchangeCode(this@MainActivity, code, verifier)) {
+                chatError = ChatManager.verifyAccess(this@MainActivity)
+            } else {
+                chatError = "YouTube sign-in failed — please try again."
+            }
+            refreshChatState()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOAuthRedirect(intent)
     }
 
     private fun verifyChatAccess() {
@@ -164,36 +189,6 @@ class MainActivity : ComponentActivity() {
             chatError = "Checking YouTube access…"
             chatError = ChatManager.verifyAccess(this@MainActivity)
             refreshChatState()
-        }
-    }
-
-    private val signInLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        Log.d("YouTubeAuth", "Sign-in result: code=${result.resultCode}")
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            try {
-                val account = GoogleSignIn.getSignedInAccountFromIntent(result.data).result
-                Log.d("YouTubeAuth", "Signed in as ${account?.email}")
-                YouTubeAuth.saveAccountEmail(this, account?.email)
-            } catch (e: Exception) {
-                Log.e("YouTubeAuth", "Sign-in failed", e)
-                chatError = "YouTube sign-in failed: ${e.message}"
-            }
-        } else {
-            Log.d("YouTubeAuth", "Sign-in cancelled or failed (code=${result.resultCode})")
-        }
-        refreshChatState()
-        if (YouTubeAuth.isSignedIn(this)) verifyChatAccess()
-    }
-
-    private val consentLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        ChatManager.clearConsentIntent()
-        refreshChatState()
-        if (result.resultCode == Activity.RESULT_OK && YouTubeAuth.isSignedIn(this)) {
-            verifyChatAccess()
         }
     }
 
@@ -229,6 +224,7 @@ class MainActivity : ComponentActivity() {
         checkPermissions()
         requestPermissionsIfNeeded()
         refreshChatState()
+        handleOAuthRedirect(intent)
         if (YouTubeAuth.isSignedIn(this) && ChatManager.channel.value == null) {
             verifyChatAccess()
         }
@@ -238,10 +234,6 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = Bg
                 ) {
-                    val consentIntent by ChatManager.consentIntent.collectAsState()
-                    LaunchedEffect(consentIntent) {
-                        consentIntent?.let { consentLauncher.launch(it) }
-                    }
                     val channel by ChatManager.channel.collectAsState()
                     LaunchedEffect(channel) {
                         ytChannel = channel
@@ -251,21 +243,20 @@ class MainActivity : ComponentActivity() {
                         initialYoutubeKey = savedStreamKey(),
                         initialQuality = savedQuality(),
                         initialBitrateKbps = savedBitrateKbps(),
-                        ytAccount = ytAccount,
+                        ytSignedIn = ytSignedIn,
                         ytChannel = ytChannel,
                         overlayGranted = overlayGranted,
                         chatEnabled = chatEnabled,
                         chatError = chatError,
-                        onConnectYouTube = {
-                            signInLauncher.launch(YouTubeAuth.signInClient(this).signInIntent)
-                        },
+                        onConnectYouTube = { launchWebAuth() },
                         onDisconnectYouTube = {
                             YouTubeAuth.signOut(this)
+                            ChatManager.clearChannel()
                             chatError = null
                             ytChannel = null
                             refreshChatState()
                         },
-                        onSwitchChannel = { switchYouTubeChannel() },
+                        onSwitchChannel = { launchWebAuth() },
                         onAllowOverlay = { openOverlaySettings() },
                         onToggleChat = { enabled ->
                             chatEnabled = enabled
@@ -476,7 +467,7 @@ private fun StreamField(
 
 @Composable
 private fun ChatCard(
-    ytAccount: String?,
+    ytSignedIn: Boolean,
     ytChannel: ChatManager.ChannelInfo?,
     overlayGranted: Boolean,
     chatEnabled: Boolean,
@@ -506,7 +497,7 @@ private fun ChatCard(
                 color = TextSecondary
             )
             Spacer(Modifier.height(14.dp))
-            if (ytAccount == null) {
+            if (!ytSignedIn) {
                 Button(
                     onClick = onConnectYouTube,
                     colors = ButtonDefaults.buttonColors(
@@ -639,7 +630,7 @@ fun LiveStreamScreen(
     initialYoutubeKey: String = "",
     initialQuality: String = StreamService.QUALITY_720P60,
     initialBitrateKbps: Int = 0,
-    ytAccount: String? = null,
+    ytSignedIn: Boolean = false,
     ytChannel: ChatManager.ChannelInfo? = null,
     overlayGranted: Boolean = false,
     chatEnabled: Boolean = true,
@@ -907,7 +898,7 @@ fun LiveStreamScreen(
         )
 
         ChatCard(
-            ytAccount = ytAccount,
+            ytSignedIn = ytSignedIn,
             ytChannel = ytChannel,
             overlayGranted = overlayGranted,
             chatEnabled = chatEnabled,

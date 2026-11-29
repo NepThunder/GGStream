@@ -4,6 +4,8 @@ import com.google.gson.annotations.SerializedName
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.Field
+import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
@@ -92,6 +94,44 @@ data class ChannelItem(
 data class ChannelsResponse(
     @SerializedName("items") val items: List<ChannelItem> = emptyList()
 )
+
+data class TokenResponse(
+    @SerializedName("access_token") val accessToken: String? = null,
+    @SerializedName("refresh_token") val refreshToken: String? = null,
+    @SerializedName("expires_in") val expiresIn: Long? = null,
+    @SerializedName("token_type") val tokenType: String? = null,
+    @SerializedName("error") val error: String? = null,
+    @SerializedName("error_description") val errorDescription: String? = null
+)
+
+interface YouTubeOAuthService {
+    @FormUrlEncoded
+    @POST("token")
+    suspend fun exchangeCode(
+        @Field("code") code: String,
+        @Field("client_id") clientId: String,
+        @Field("redirect_uri") redirectUri: String,
+        @Field("grant_type") grantType: String = "authorization_code",
+        @Field("code_verifier") codeVerifier: String
+    ): TokenResponse
+
+    @FormUrlEncoded
+    @POST("token")
+    suspend fun refreshToken(
+        @Field("refresh_token") refreshToken: String,
+        @Field("client_id") clientId: String,
+        @Field("grant_type") grantType: String = "refresh_token"
+    ): TokenResponse
+}
+
+object YouTubeOAuthApi {
+    private val retrofit = Retrofit.Builder()
+        .baseUrl("https://oauth2.googleapis.com/")
+        .addConverterFactory(GsonConverterFactory.create())
+        .build()
+
+    val service: YouTubeOAuthService = retrofit.create(YouTubeOAuthService::class.java)
+}
 
 interface YouTubeChatService {
     @GET("youtube/v3/channels")

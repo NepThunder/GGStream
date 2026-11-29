@@ -1,89 +1,181 @@
 package com.livestream.dual
 
 import android.content.Context
-import android.content.Intent
+import android.net.Uri
+import android.util.Base64
 import android.util.Log
-import com.google.android.gms.auth.GoogleAuthUtil
-import com.google.android.gms.auth.UserRecoverableAuthException
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
-import com.google.android.gms.auth.api.signin.GoogleSignInClient
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 object YouTubeAuth {
     const val YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube"
+    const val WEB_CLIENT_ID = "893961633556-9m1i45v6r47q0lp7vdk0id8cmsc9js67.apps.googleusercontent.com"
+    const val REDIRECT_URI = "https://postschedulerapp.netlify.app/oauth2callback"
+    private const val AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+
     private const val PREFS = "stream_prefs"
-    private const val KEY_ACCOUNT = "yt_account"
-
-    fun signInClient(context: Context): GoogleSignInClient {
-        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestEmail()
-            .requestScopes(Scope(YOUTUBE_SCOPE))
-            .build()
-        return GoogleSignIn.getClient(context, gso)
-    }
-
-    fun signedInAccount(context: Context): GoogleSignInAccount? =
-        GoogleSignIn.getLastSignedInAccount(context)
-
-    fun isSignedIn(context: Context): Boolean = signedInAccount(context) != null
-
-    fun savedAccountEmail(context: Context): String? =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ACCOUNT, null)
-
-    fun saveAccountEmail(context: Context, email: String?) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_ACCOUNT, email).apply()
-    }
-
-    fun signOut(context: Context) {
-        signInClient(context).signOut()
-        saveAccountEmail(context, null)
-    }
-
-    fun revokeAccess(context: Context) =
-        signInClient(context).revokeAccess().addOnCompleteListener {
-            saveAccountEmail(context, null)
-        }
+    private const val KEY_ACCESS_TOKEN = "yt_access_token"
+    private const val KEY_REFRESH_TOKEN = "yt_refresh_token"
+    private const val KEY_TOKEN_EXPIRY = "yt_token_expiry"
+    private const val KEY_CODE_VERIFIER = "yt_code_verifier"
+    private const val KEY_OAUTH_STATE = "yt_oauth_state"
 
     sealed class TokenResult {
         data class Ok(val token: String) : TokenResult()
-        data class NeedsConsent(val intent: Intent?) : TokenResult()
         data class Error(val message: String) : TokenResult()
     }
 
-    suspend fun accessToken(context: Context): TokenResult = withContext(Dispatchers.IO) {
-        val account = signedInAccount(context)
-            ?: return@withContext TokenResult.Error("Not signed in to YouTube")
-        val acct = account.account
-            ?: return@withContext TokenResult.Error("No Google account")
-        try {
-            val token = GoogleAuthUtil.getToken(context, acct, "oauth2:$YOUTUBE_SCOPE")
-            TokenResult.Ok(token)
-        } catch (e: UserRecoverableAuthException) {
-            TokenResult.NeedsConsent(e.intent)
-        } catch (e: Exception) {
-            TokenResult.Error(e.message ?: e.toString())
+    fun generateCodeVerifier(): String {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+        return Base64.encodeToString(
+            bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+        )
+    }
+
+    fun codeChallenge(verifier: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(verifier.toByteArray(Charsets.US_ASCII))
+        return Base64.encodeToString(
+            digest, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+        )
+    }
+
+    fun generateState(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        return Base64.encodeToString(
+            bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+        )
+    }
+
+    fun buildAuthUri(codeChallenge: String, state: String): Uri =
+        Uri.parse(AUTH_URL).buildUpon()
+            .appendQueryParameter("client_id", WEB_CLIENT_ID)
+            .appendQueryParameter("redirect_uri", REDIRECT_URI)
+            .appendQueryParameter("response_type", "code")
+            .appendQueryParameter("scope", YOUTUBE_SCOPE)
+            .appendQueryParameter("code_challenge", codeChallenge)
+            .appendQueryParameter("code_challenge_method", "S256")
+            .appendQueryParameter("access_type", "offline")
+            .appendQueryParameter("prompt", "consent")
+            .build()
+
+    fun saveAuthRequest(context: Context, verifier: String, state: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_CODE_VERIFIER, verifier)
+            .putString(KEY_OAUTH_STATE, state)
+            .apply()
+    }
+
+    fun takeAuthRequest(context: Context): Pair<String?, String?> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val verifier = prefs.getString(KEY_CODE_VERIFIER, null)
+        val state = prefs.getString(KEY_OAUTH_STATE, null)
+        prefs.edit().remove(KEY_CODE_VERIFIER).remove(KEY_OAUTH_STATE).apply()
+        return verifier to state
+    }
+
+    suspend fun exchangeCode(context: Context, code: String, verifier: String): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val resp = YouTubeOAuthApi.service.exchangeCode(
+                    code = code,
+                    clientId = WEB_CLIENT_ID,
+                    redirectUri = REDIRECT_URI,
+                    codeVerifier = verifier
+                )
+                val access = resp.accessToken
+                if (access == null) {
+                    Log.e("YouTubeAuth", "Token exchange failed: ${resp.error} ${resp.errorDescription}")
+                    return@withContext false
+                }
+                saveTokens(
+                    context,
+                    accessToken = access,
+                    refreshToken = resp.refreshToken,
+                    expiresInSec = resp.expiresIn ?: 3600
+                )
+                Log.d("YouTubeAuth", "Token exchange succeeded (refresh token present: ${resp.refreshToken != null})")
+                true
+            } catch (e: Exception) {
+                Log.e("YouTubeAuth", "Token exchange failed", e)
+                false
+            }
         }
+
+    private fun saveTokens(
+        context: Context,
+        accessToken: String,
+        refreshToken: String?,
+        expiresInSec: Long
+    ) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val edit = prefs.edit()
+            .putString(KEY_ACCESS_TOKEN, accessToken)
+            .putLong(KEY_TOKEN_EXPIRY, System.currentTimeMillis() + expiresInSec * 1000)
+        if (refreshToken != null) edit.putString(KEY_REFRESH_TOKEN, refreshToken)
+        edit.apply()
+    }
+
+    suspend fun accessToken(context: Context): TokenResult = withContext(Dispatchers.IO) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val access = prefs.getString(KEY_ACCESS_TOKEN, null)
+        val expiry = prefs.getLong(KEY_TOKEN_EXPIRY, 0)
+        if (access != null && System.currentTimeMillis() < expiry - 60_000) {
+            return@withContext TokenResult.Ok(access)
+        }
+        refreshAccessToken(context)
+    }
+
+    private suspend fun refreshAccessToken(context: Context): TokenResult {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val refresh = prefs.getString(KEY_REFRESH_TOKEN, null)
+            ?: return TokenResult.Error("Not signed in to YouTube")
+        return try {
+            val resp = YouTubeOAuthApi.service.refreshToken(
+                refreshToken = refresh,
+                clientId = WEB_CLIENT_ID
+            )
+            val access = resp.accessToken
+            if (access == null) {
+                Log.e("YouTubeAuth", "Token refresh failed: ${resp.error} ${resp.errorDescription}")
+                if (resp.error == "invalid_grant") signOut(context)
+                return TokenResult.Error("YouTube sign-in expired — reconnect YouTube.")
+            }
+            saveTokens(
+                context,
+                accessToken = access,
+                refreshToken = resp.refreshToken,
+                expiresInSec = resp.expiresIn ?: 3600
+            )
+            TokenResult.Ok(access)
+        } catch (e: Exception) {
+            Log.e("YouTubeAuth", "Token refresh failed", e)
+            TokenResult.Error(e.message ?: "Could not refresh the YouTube token")
+        }
+    }
+
+    fun isSignedIn(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_REFRESH_TOKEN, null) != null
+
+    fun signOut(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_ACCESS_TOKEN)
+            .remove(KEY_REFRESH_TOKEN)
+            .remove(KEY_TOKEN_EXPIRY)
+            .remove(KEY_CODE_VERIFIER)
+            .remove(KEY_OAUTH_STATE)
+            .apply()
     }
 
     fun clearToken(context: Context, token: String) {
-        try {
-            GoogleAuthUtil.clearToken(context, token)
-        } catch (_: Exception) {
-        }
-    }
-
-    suspend fun clearCachedToken(context: Context) {
-        val result = accessToken(context)
-        if (result is TokenResult.Ok) {
-            clearToken(context, result.token)
-            Log.d("YouTubeAuth", "Cleared cached OAuth token")
-        } else {
-            Log.d("YouTubeAuth", "No cached token to clear ($result)")
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getString(KEY_ACCESS_TOKEN, null) == token) {
+            prefs.edit().remove(KEY_ACCESS_TOKEN).remove(KEY_TOKEN_EXPIRY).apply()
         }
     }
 }

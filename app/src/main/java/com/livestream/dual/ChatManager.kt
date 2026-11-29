@@ -1,7 +1,6 @@
 package com.livestream.dual
 
 import android.content.Context
-import android.content.Intent
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -28,9 +27,6 @@ object ChatManager {
 
     private val _status = MutableStateFlow("")
     val status: StateFlow<String> = _status.asStateFlow()
-
-    private val _consentIntent = MutableStateFlow<Intent?>(null)
-    val consentIntent: StateFlow<Intent?> = _consentIntent.asStateFlow()
 
     private var pollJob: Job? = null
     private var liveChatId: String? = null
@@ -73,10 +69,6 @@ object ChatManager {
         return try {
             val t = when (val r = YouTubeAuth.accessToken(context)) {
                 is YouTubeAuth.TokenResult.Ok -> r.token
-                is YouTubeAuth.TokenResult.NeedsConsent -> {
-                    _consentIntent.value = r.intent
-                    return "Approve the YouTube permission to finish connecting."
-                }
                 is YouTubeAuth.TokenResult.Error ->
                     return "Could not get a YouTube token: ${r.message}"
             }
@@ -126,19 +118,7 @@ object ChatManager {
                         when (val r = YouTubeAuth.accessToken(context)) {
                             is YouTubeAuth.TokenResult.Ok -> {
                                 token = r.token
-                                _consentIntent.value = null
                                 refreshChannel(r.token)
-                            }
-                            is YouTubeAuth.TokenResult.NeedsConsent -> {
-                                if (r.intent == null) {
-                                    _status.value = "YouTube sign-in needs approval — open the app to reconnect."
-                                    delay(30000)
-                                    continue
-                                }
-                                _status.value = "YouTube sign-in needs approval — open the app to reconnect."
-                                _consentIntent.value = r.intent
-                                delay(30000)
-                                continue
                             }
                             is YouTubeAuth.TokenResult.Error -> {
                                 _status.value = "Chat unavailable: ${r.message}"
@@ -228,10 +208,9 @@ object ChatManager {
                     SendSnippet(id, "textMessageEvent", TextMessageDetails(text))
                 )
             )
-            val account = YouTubeAuth.signedInAccount(context)
             val mine = ChatMessage(
                 id = resp.id,
-                author = account?.displayName ?: "You",
+                author = _channel.value?.title ?: "You",
                 text = text,
                 isOwner = true,
                 isModerator = false
@@ -249,9 +228,5 @@ object ChatManager {
             Log.e("ChatManager", "send failed", e)
             false
         }
-    }
-
-    fun clearConsentIntent() {
-        _consentIntent.value = null
     }
 }
