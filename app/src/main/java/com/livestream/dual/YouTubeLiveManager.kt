@@ -156,14 +156,4 @@ object YouTubeLiveManager {
             Result.failure(Exception(e.message ?: "Could not reach YouTube"))
         }
     }
-
-    suspend fun ensureBroadcastForGoLive(context: Context): Result<SavedBroadcast> {
-        getSavedBroadcast(context)?.let { return Result.success(it) }
-        return createLivestream(
-            context = context,
-            title = DEFAULT_TITLE,
-            description = "",
-            privacyStatus = PRIVACY_PUBLIC
-        )
-    }
 }
