@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,16 +50,21 @@ import kotlinx.coroutines.withContext
 fun CreateLivestreamScreen(
     savedBroadcast: SavedBroadcast?,
     onBack: () -> Unit,
-    onSaved: (SavedBroadcast) -> Unit
+    onSaved: (SavedBroadcast) -> Unit,
+    onBroadcastDeleted: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf(savedBroadcast?.title ?: "") }
-    var description by remember { mutableStateOf(savedBroadcast?.description ?: "") }
-    var privacy by remember {
+    // Keyed on the saved broadcast id, so the form resets when the current
+    // livestream is deleted and a fresh one is being created.
+    var title by remember(savedBroadcast?.id) { mutableStateOf(savedBroadcast?.title ?: "") }
+    var description by remember(savedBroadcast?.id) {
+        mutableStateOf(savedBroadcast?.description ?: "")
+    }
+    var privacy by remember(savedBroadcast?.id) {
         mutableStateOf(savedBroadcast?.privacyStatus ?: YouTubeLiveManager.PRIVACY_PUBLIC)
     }
-    var thumbnailUri by remember { mutableStateOf<Uri?>(null) }
+    var thumbnailUri by remember(savedBroadcast?.id) { mutableStateOf<Uri?>(null) }
     var creating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -73,6 +79,8 @@ fun CreateLivestreamScreen(
     var loadingBroadcasts by remember { mutableStateOf(true) }
     var broadcastsError by remember { mutableStateOf<String?>(null) }
     var selectingId by remember { mutableStateOf<String?>(null) }
+    var broadcastToDelete by remember { mutableStateOf<BroadcastItem?>(null) }
+    var deletingId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         val result = YouTubeLiveManager.listScheduledBroadcasts(context)
@@ -306,6 +314,26 @@ fun CreateLivestreamScreen(
                                                 )
                                             }
                                         }
+                                        if (item.id != null) {
+                                            if (deletingId == item.id) {
+                                                Text(
+                                                    text = "Deleting…",
+                                                    fontSize = 13.sp,
+                                                    color = TextSecondary
+                                                )
+                                            } else {
+                                                TextButton(
+                                                    onClick = { broadcastToDelete = item }
+                                                ) {
+                                                    Text(
+                                                        text = "Delete",
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = TextSecondary
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -509,6 +537,56 @@ fun CreateLivestreamScreen(
                 color = TextSecondary.copy(alpha = 0.7f)
             )
         }
+    }
+
+    val itemToDelete = broadcastToDelete
+    if (itemToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { if (deletingId == null) broadcastToDelete = null },
+            title = { Text("Delete this livestream?") },
+            text = {
+                Text(
+                    "This removes \"" +
+                        (itemToDelete.snippet?.title?.ifBlank { null } ?: "Live stream") +
+                        "\" from YouTube. This can't be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val id = itemToDelete.id ?: run {
+                            broadcastToDelete = null
+                            return@TextButton
+                        }
+                        broadcastToDelete = null
+                        deletingId = id
+                        error = null
+                        scope.launch {
+                            val result = YouTubeLiveManager.deleteLivestream(context, itemToDelete)
+                            deletingId = null
+                            result.onSuccess {
+                                broadcasts = broadcasts?.filterNot { it.id == id }
+                                onBroadcastDeleted(id)
+                            }
+                            result.onFailure {
+                                error = it.message ?: "Could not delete this livestream."
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = "Delete",
+                        fontWeight = FontWeight.SemiBold,
+                        color = AccentRed
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { broadcastToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

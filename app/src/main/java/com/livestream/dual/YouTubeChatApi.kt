@@ -6,6 +6,7 @@ import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.Field
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
@@ -289,6 +290,20 @@ interface YouTubeChatService {
         @Header("Authorization") auth: String,
         @Body body: LiveBroadcastUpdateRequest
     ): BroadcastItem
+
+    // Both return an empty body (204), so the raw response is used and
+    // never JSON-parsed — same pattern as the token revoke endpoint.
+    @DELETE("youtube/v3/liveBroadcasts")
+    suspend fun deleteLiveBroadcast(
+        @Query("id") broadcastId: String,
+        @Header("Authorization") auth: String
+    ): Response<ResponseBody>
+
+    @DELETE("youtube/v3/liveStreams")
+    suspend fun deleteLiveStream(
+        @Query("id") id: String,
+        @Header("Authorization") auth: String
+    ): Response<ResponseBody>
 
     @POST("youtube/v3/liveStreams")
     suspend fun insertLiveStream(
