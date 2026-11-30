@@ -1,14 +1,8 @@
 package com.livestream.dual
 
-// Pure, framework-free logic for the chat overlay's resize and drag behaviour.
-// Kept separate from ChatOverlay so it can be unit-tested with plain JUnit:
-// no WindowManager, no InputMethodManager, no device needed. The numbers in the
-// tests are the real values from the device logs (OnePlus 11R, density 3.5).
-
-/** Full overlay height in px, from the screen height and density. The cap is
- * 443dp so the portrait height is 1550px per the user's request 2026-11-30
- * (1610 -> 1589 -> 1578 -> 1550); the landscape height is unaffected (it is
- * limited by the screen height, not the cap). */
+/** Full overlay height in px, from the screen height and density. The 443dp
+ * cap binds only in portrait (1550px); landscape is limited by the screen
+ * height, not the cap. */
 fun computeFullHeightPx(screenHeightPx: Int, density: Float): Int {
     val screenHeightDp = screenHeightPx / density
     val topDp = 80

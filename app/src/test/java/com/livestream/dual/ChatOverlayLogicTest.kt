@@ -5,10 +5,8 @@ import org.junit.Test
 
 /**
  * Unit tests for the chat overlay's pure resize/drag logic (ChatOverlayLogic.kt).
- * No Android framework, no device, no WindowManager — plain JUnit.
- *
- * The expected values are the real numbers from the device logs
- * (OnePlus 11R, density 3.5, portrait 2772x1240, landscape 1240x2772).
+ * Plain JUnit, no Android framework. Expected values are the real numbers
+ * from the device logs (OnePlus 11R, density 3.5).
  */
 class ChatOverlayLogicTest {
 
@@ -17,13 +15,12 @@ class ChatOverlayLogicTest {
     @Test
     fun fullHeightPortrait() {
         // 2772px / 3.5 = 792dp; min(443, 792-80-16=696) = 443dp; 443 * 3.5 = 1550px
-        // (was 1610px at the 460dp cap; reduced in steps per the user's requests).
         assertEquals(1550, computeFullHeightPx(2772, density))
     }
 
     @Test
     fun fullHeightLandscape() {
-        // 1240px / 3.5 = 354dp; min(460, 354-80-16=258) = 258dp; 258 * 3.5 = 903px
+        // 1240px / 3.5 = 354dp; min(443, 354-80-16=258) = 258dp; 258 * 3.5 = 903px
         assertEquals(903, computeFullHeightPx(1240, density))
     }
 
@@ -81,14 +78,8 @@ class ChatOverlayLogicTest {
 
     @Test
     fun panLandscapeTransientClosedReadingWhileTypingStaysPut() {
-        // The screenshot bug (test-build-69, 2026-11-30): in landscape the
-        // overlay is panned to -503 while the user types, but the visible frame
-        // briefly reports the full screen (visibleBottom=1240, keyboardH=0)
-        // mid-animation even though the keyboard is open. While the input
-        // still has focus, that "closed" reading is a flicker, not a real
-        // keyboard close — the overlay must STAY at -503 so the input stays
-        // above the keyboard, not slide back down to 280 (where the keyboard
-        // covers the input and only the keyboard's Done check is visible).
+        // A transient full-screen reading (visibleBottom=1240) mid-animation
+        // while typing is a flicker, not a real keyboard close — stay at -503.
         assertEquals(-503, computePanY(1240, 1240, 903, 280, -503, density, true))
     }
 
@@ -127,11 +118,8 @@ class ChatOverlayLogicTest {
 
     @Test
     fun dragReturnsOnlyPositionNeverHeight() {
-        // A drag must never change the height. computeDragPosition returns only
-        // (x, y) — there is no height in its result at all, so the drag handler
-        // cannot accidentally resize the overlay while moving it. This is the
-        // build-64 fix: the drag-reverts-size bug came from the height being
-        // recomputed on every drag move.
+        // A drag must never change the height — computeDragPosition returns
+        // only (x, y), so the drag handler cannot accidentally resize it.
         val result = computeDragPosition(56, 280, 500f, 600f, 700f, 800f)
         assertEquals(2, result.toList().size)
         assertEquals(-144, result.first)
