@@ -81,6 +81,8 @@ class StreamService : Service() {
         const val STREAM_MODE_YOUTUBE = "youtube"
         const val STREAM_MODE_RTMP = "rtmp"
         const val STREAM_MODE_TIKTOK = "tiktok"
+        const val CONNECT_YOUTUBE = "youtube"
+        const val CONNECT_RTMP = "rtmp"
 
         private data class Quality(val width: Int, val height: Int, val fps: Int, val bitrateKbps: Int, val label: String)
 

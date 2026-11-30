@@ -19,7 +19,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private var chatEnabled by mutableStateOf(true)
     private var chatError by mutableStateOf<String?>(null)
     private var streamMode by mutableStateOf(StreamService.STREAM_MODE_YOUTUBE)
+    private var connectMethod by mutableStateOf(StreamService.CONNECT_YOUTUBE)
     private var savedBroadcast by mutableStateOf<SavedBroadcast?>(null)
     private var showLivestreamSetup by mutableStateOf(false)
     private var goLiveError by mutableStateOf<String?>(null)
@@ -105,6 +108,21 @@ class MainActivity : ComponentActivity() {
 
     private fun saveStreamMode(mode: String) {
         prefs.edit().putString("stream_mode", mode).apply()
+    }
+
+    private fun savedConnectMethod(): String {
+        val stored = prefs.getString("connect_method", null)
+        if (stored != null) return stored
+        return when {
+            YouTubeLiveManager.getSavedBroadcast(this) != null -> StreamService.CONNECT_YOUTUBE
+            YouTubeAuth.isSignedIn(this) -> StreamService.CONNECT_YOUTUBE
+            savedStreamKey().isNotBlank() -> StreamService.CONNECT_RTMP
+            else -> StreamService.CONNECT_YOUTUBE
+        }
+    }
+
+    private fun saveConnectMethod(method: String) {
+        prefs.edit().putString("connect_method", method).apply()
     }
 
     private fun defaultBitrateKbps(quality: String): Int =
@@ -242,6 +260,7 @@ class MainActivity : ComponentActivity() {
         requestPermissionsIfNeeded()
         refreshChatState()
         streamMode = savedStreamMode()
+        connectMethod = savedConnectMethod()
         savedBroadcast = YouTubeLiveManager.getSavedBroadcast(this)
         handleOAuthRedirect(intent)
         if (YouTubeAuth.isSignedIn(this) && ChatManager.channel.value == null) {
@@ -284,6 +303,7 @@ class MainActivity : ComponentActivity() {
                             chatEnabled = chatEnabled,
                             chatError = chatError,
                             streamMode = streamMode,
+                            connectMethod = connectMethod,
                             savedBroadcast = savedBroadcast,
                             goLiveError = goLiveError,
                             goLiveStarting = goLiveStarting,
@@ -291,6 +311,10 @@ class MainActivity : ComponentActivity() {
                                 streamMode = mode
                                 saveStreamMode(mode)
                                 goLiveError = null
+                            },
+                            onConnectMethodChange = { method ->
+                                connectMethod = method
+                                saveConnectMethod(method)
                             },
                             onOpenLivestreamSetup = { showLivestreamSetup = true },
                             onConnectYouTube = { launchWebAuth() },
@@ -369,7 +393,7 @@ class MainActivity : ComponentActivity() {
     private fun goLiveYouTube(source: String, quality: String, bitrateKbps: Int) {
         if (goLiveStarting) return
         if (!YouTubeAuth.isSignedIn(this)) {
-            goLiveError = "Connect YouTube first, or switch to RTMP and enter a stream key."
+            goLiveError = "Connect YouTube first, or pick RTMP below and enter a stream key."
             return
         }
         val broadcast = savedBroadcast ?: YouTubeLiveManager.getSavedBroadcast(this)
@@ -719,6 +743,28 @@ private fun ChatCard(
 }
 
 @Composable
+private fun ConnectMethodRadio(selected: Boolean) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(22.dp)
+            .border(
+                2.dp,
+                if (selected) AccentRed else TextSecondary,
+                CircleShape
+            )
+    ) {
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .background(AccentRed, CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
 fun LiveStreamScreen(
     permissionsGranted: Boolean,
     initialYoutubeKey: String = "",
@@ -730,10 +776,12 @@ fun LiveStreamScreen(
     chatEnabled: Boolean = true,
     chatError: String? = null,
     streamMode: String = StreamService.STREAM_MODE_YOUTUBE,
+    connectMethod: String = StreamService.CONNECT_YOUTUBE,
     savedBroadcast: SavedBroadcast? = null,
     goLiveError: String? = null,
     goLiveStarting: Boolean = false,
     onModeChange: (String) -> Unit = {},
+    onConnectMethodChange: (String) -> Unit = {},
     onOpenLivestreamSetup: () -> Unit = {},
     onConnectYouTube: () -> Unit = {},
     onDisconnectYouTube: () -> Unit = {},
@@ -1028,93 +1076,181 @@ fun LiveStreamScreen(
         }
 
         if (!live && streamMode == StreamService.STREAM_MODE_YOUTUBE) {
-            Surface(
-                color = CardBg,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text(
-                        text = "Livestream",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    if (!ytSignedIn) {
-                        Text(
-                            text = "Connect YouTube below to create a livestream. Going live then needs no stream key.",
-                            fontSize = 13.sp,
-                            color = TextSecondary
-                        )
-                    } else if (savedBroadcast != null) {
-                        Text(
-                            text = savedBroadcast.title,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = when (savedBroadcast.privacyStatus) {
-                                YouTubeLiveManager.PRIVACY_PUBLIC -> "Public"
-                                YouTubeLiveManager.PRIVACY_UNLISTED -> "Unlisted"
-                                else -> "Private"
-                            },
-                            fontSize = 13.sp,
-                            color = TextSecondary
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = onOpenLivestreamSetup,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = FieldBg,
-                                contentColor = TextPrimary
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Show all", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Column {
+                Text(
+                    text = "How to connect",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    color = CardBg,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(
+                        1.5.dp,
+                        if (connectMethod == StreamService.CONNECT_YOUTUBE) AccentRed else Border
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onConnectMethodChange(StreamService.CONNECT_YOUTUBE) }
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Connect to YouTube",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextPrimary
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Sign in once — the app creates the livestream and handles the stream key.",
+                                    fontSize = 13.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            ConnectMethodRadio(selected = connectMethod == StreamService.CONNECT_YOUTUBE)
                         }
-                    } else {
-                        Text(
-                            text = "No livestream set up yet. Set the title, description and thumbnail first — Go live needs a livestream.",
-                            fontSize = 13.sp,
-                            color = TextSecondary
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = onOpenLivestreamSetup,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = FieldBg,
-                                contentColor = TextPrimary
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Set up livestream", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        if (connectMethod == StreamService.CONNECT_YOUTUBE) {
+                            Spacer(Modifier.height(16.dp))
+                            Text(
+                                text = "Livestream",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = TextPrimary
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            if (!ytSignedIn) {
+                                Text(
+                                    text = "Connect YouTube below to create a livestream. Going live then needs no stream key.",
+                                    fontSize = 13.sp,
+                                    color = TextSecondary
+                                )
+                            } else if (savedBroadcast != null) {
+                                Text(
+                                    text = savedBroadcast.title,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = when (savedBroadcast.privacyStatus) {
+                                        YouTubeLiveManager.PRIVACY_PUBLIC -> "Public"
+                                        YouTubeLiveManager.PRIVACY_UNLISTED -> "Unlisted"
+                                        else -> "Private"
+                                    },
+                                    fontSize = 13.sp,
+                                    color = TextSecondary
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Button(
+                                    onClick = onOpenLivestreamSetup,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = FieldBg,
+                                        contentColor = TextPrimary
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Show all", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            } else {
+                                Text(
+                                    text = "No livestream set up yet. Set the title, description and thumbnail first — Go live needs a livestream.",
+                                    fontSize = 13.sp,
+                                    color = TextSecondary
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Button(
+                                    onClick = onOpenLivestreamSetup,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = FieldBg,
+                                        contentColor = TextPrimary
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Set up livestream", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            ChatCard(
+                                ytSignedIn = ytSignedIn,
+                                ytChannel = ytChannel,
+                                overlayGranted = overlayGranted,
+                                chatEnabled = chatEnabled,
+                                chatError = chatError,
+                                onConnectYouTube = onConnectYouTube,
+                                onDisconnectYouTube = onDisconnectYouTube,
+                                onSwitchChannel = onSwitchChannel,
+                                onAllowOverlay = onAllowOverlay,
+                                onToggleChat = onToggleChat
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Surface(
+                    color = CardBg,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(
+                        1.5.dp,
+                        if (connectMethod == StreamService.CONNECT_RTMP) AccentRed else Border
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onConnectMethodChange(StreamService.CONNECT_RTMP) }
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "RTMP",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = TextPrimary
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Paste your own RTMP URL and stream key. No sign-in needed.",
+                                    fontSize = 13.sp,
+                                    color = TextSecondary
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            ConnectMethodRadio(selected = connectMethod == StreamService.CONNECT_RTMP)
+                        }
+                        if (connectMethod == StreamService.CONNECT_RTMP) {
+                            Spacer(Modifier.height(14.dp))
+                            StreamField(
+                                value = youtubeUrl,
+                                onValueChange = { youtubeUrl = it },
+                                label = "YouTube RTMP URL",
+                                placeholder = "rtmps://a.rtmps.youtube.com/live2"
+                            )
+                            StreamField(
+                                value = youtubeKey,
+                                onValueChange = { youtubeKey = it },
+                                label = "Stream key",
+                                placeholder = "Paste your YouTube stream key",
+                                secret = true
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Your key stays on this device.",
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
                         }
                     }
                 }
             }
         }
 
-        if (!live && streamMode == StreamService.STREAM_MODE_YOUTUBE) {
-            StreamField(
-                value = youtubeUrl,
-                onValueChange = { youtubeUrl = it },
-                label = "YouTube RTMP URL",
-                placeholder = "rtmps://a.rtmps.youtube.com/live2"
-            )
-            StreamField(
-                value = youtubeKey,
-                onValueChange = { youtubeKey = it },
-                label = "Stream key",
-                placeholder = "Paste your YouTube stream key",
-                secret = true
-            )
-        }
-
-        if (streamMode == StreamService.STREAM_MODE_YOUTUBE) {
+        if (live && streamMode == StreamService.STREAM_MODE_YOUTUBE) {
             ChatCard(
                 ytSignedIn = ytSignedIn,
                 ytChannel = ytChannel,
@@ -1162,7 +1298,7 @@ fun LiveStreamScreen(
                 fontSize = 13.sp,
                 color = TextSecondary
             )
-        } else if (streamMode == StreamService.STREAM_MODE_YOUTUBE) {
+        } else if (streamMode == StreamService.STREAM_MODE_YOUTUBE && connectMethod == StreamService.CONNECT_YOUTUBE) {
             Button(
                 onClick = { onGoLiveYouTube(source, quality, bitrateKbps) },
                 enabled = ytSignedIn && savedBroadcast != null && !goLiveStarting,
@@ -1200,7 +1336,9 @@ fun LiveStreamScreen(
                         .padding(12.dp)
                 )
             }
-        } else if (streamMode == StreamService.STREAM_MODE_RTMP) {
+        } else if ((streamMode == StreamService.STREAM_MODE_YOUTUBE && connectMethod == StreamService.CONNECT_RTMP) ||
+            streamMode == StreamService.STREAM_MODE_RTMP
+        ) {
             Button(
                 onClick = { onStart(youtubeUrl, youtubeKey, source, quality, bitrateKbps) },
                 enabled = youtubeKey.isNotBlank() && !goLiveStarting,
@@ -1216,7 +1354,7 @@ fun LiveStreamScreen(
                     .height(56.dp)
             ) {
                 Text(
-                    text = if (goLiveStarting) "Starting…" else "Go live",
+                    text = if (goLiveStarting) "Starting…" else "Go live via RTMP",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )
