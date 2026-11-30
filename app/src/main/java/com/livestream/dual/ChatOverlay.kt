@@ -75,7 +75,7 @@ class ChatOverlay(private val context: Context) {
                     changed = true
                 }
             }
-            val targetY = computePanY(rect.bottom, screenH, p2.height, restY, dm2.density)
+            val targetY = computePanY(rect.bottom, screenH, p2.height, restY, p2.y, dm2.density, chatInput?.hasFocus() == true)
             if (p2.y != targetY) {
                 Log.i("ChatOverlay", "$source panning y ${p2.y} -> $targetY (visibleBottom=${rect.bottom} keyboardH=$keyboardH height=${p2.height})")
                 p2.y = targetY
