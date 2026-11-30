@@ -146,12 +146,16 @@ pub fn parse_sps(sps_nal: &[u8]) -> Option<HevcSpsInfo> {
     let general_constraint_indicator_flags = r.read_bits64(48)?;
     let general_level_idc = r.read_bits(8)? as u8;
 
-    // Skip the sub-layer part of profile_tier_level.
+    // Skip the sub-layer part of profile_tier_level. Per the spec the
+    // present flags are two separate arrays: all sub_layer_profile_present
+    // flags first, then all sub_layer_level_present flags — NOT interleaved.
     if max_sub_layers_minus1 > 0 {
         let mut profile_present = [false; 8];
         let mut level_present = [false; 8];
         for i in 0..max_sub_layers_minus1 {
             profile_present[i] = r.read_bits(1)? != 0;
+        }
+        for i in 0..max_sub_layers_minus1 {
             level_present[i] = r.read_bits(1)? != 0;
         }
         // reserved_zero_2bits for the remaining sub-layers.
