@@ -6,13 +6,14 @@ package com.livestream.dual
 // tests are the real values from the device logs (OnePlus 11R, density 3.5).
 
 /** Full overlay height in px, from the screen height and density. The cap is
- * 454dp (not 460) so the portrait height is ~20px smaller (1589px instead of
- * 1610px) per the user's request 2026-11-30; the landscape height is
- * unaffected (it is limited by the screen height, not the cap). */
+ * 451dp (not 460) so the portrait height is ~30px smaller than the original
+ * 1610px (1578px) per the user's requests 2026-11-30 (minus 20px, then minus
+ * 10px more); the landscape height is unaffected (it is limited by the
+ * screen height, not the cap). */
 fun computeFullHeightPx(screenHeightPx: Int, density: Float): Int {
     val screenHeightDp = screenHeightPx / density
     val topDp = 80
-    return (minOf(454, (screenHeightDp - topDp - 16).toInt()) * density).toInt()
+    return (minOf(451, (screenHeightDp - topDp - 16).toInt()) * density).toInt()
 }
 
 /**

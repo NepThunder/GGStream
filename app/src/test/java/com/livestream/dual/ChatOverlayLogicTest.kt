@@ -16,9 +16,10 @@ class ChatOverlayLogicTest {
 
     @Test
     fun fullHeightPortrait() {
-        // 2772px / 3.5 = 792dp; min(454, 792-80-16=696) = 454dp; 454 * 3.5 = 1589px
-        // (was 1610px at the 460dp cap; reduced ~20px per the user's request).
-        assertEquals(1589, computeFullHeightPx(2772, density))
+        // 2772px / 3.5 = 792dp; min(451, 792-80-16=696) = 451dp; 451 * 3.5 = 1578px
+        // (was 1610px at the 460dp cap; reduced ~20px, then ~10px more, per the
+        // user's requests).
+        assertEquals(1578, computeFullHeightPx(2772, density))
     }
 
     @Test
@@ -29,11 +30,11 @@ class ChatOverlayLogicTest {
 
     @Test
     fun panPortraitKeyboardOpen() {
-        // Log 19:17:39: visibleBottom=1624, keyboardH=1148, overlay 1589px at y=280.
-        // The input sits at the overlay bottom (280 + 1589 = 1869), below the
+        // Log 19:17:39: visibleBottom=1624, keyboardH=1148, overlay 1578px at y=280.
+        // The input sits at the overlay bottom (280 + 1578 = 1858), below the
         // keyboard top (1624). Pan up so the bottom is just above the keyboard:
-        // 1624 - 28 - 1589 = 7. The height stays 1589.
-        assertEquals(7, computePanY(1624, 2772, 1589, 280, 280, density, true))
+        // 1624 - 28 - 1578 = 18. The height stays 1578.
+        assertEquals(18, computePanY(1624, 2772, 1578, 280, 280, density, true))
     }
 
     @Test
@@ -41,7 +42,7 @@ class ChatOverlayLogicTest {
         // Log 19:17:52: visibleBottom=2618, keyboardH=154 (nav bar, not a keyboard).
         // The keyboard is closed AND the input has lost focus, so the overlay
         // slides back down to its rest Y.
-        assertEquals(280, computePanY(2618, 2772, 1589, 280, 7, density, false))
+        assertEquals(280, computePanY(2618, 2772, 1578, 280, 18, density, false))
     }
 
     @Test
@@ -76,7 +77,7 @@ class ChatOverlayLogicTest {
     fun panKeyboardExactlyAtThresholdDoesNotMove() {
         // keyboardH = 2772 - 2422 = 350px = exactly 100dp. The pan only applies
         // when keyboardH is STRICTLY above 100dp, so at exactly 100dp it stays.
-        assertEquals(280, computePanY(2422, 2772, 1589, 280, 280, density, true))
+        assertEquals(280, computePanY(2422, 2772, 1578, 280, 280, density, true))
     }
 
     @Test
@@ -94,9 +95,9 @@ class ChatOverlayLogicTest {
 
     @Test
     fun panPortraitTransientClosedReadingWhileTypingStaysPut() {
-        // Same flicker guard in portrait: panned to 7, transient full-screen
-        // reading, input still focused — stay at 7.
-        assertEquals(7, computePanY(2618, 2772, 1589, 280, 7, density, true))
+        // Same flicker guard in portrait: panned to 18, transient full-screen
+        // reading, input still focused — stay at 18.
+        assertEquals(18, computePanY(2618, 2772, 1578, 280, 18, density, true))
     }
 
     @Test
