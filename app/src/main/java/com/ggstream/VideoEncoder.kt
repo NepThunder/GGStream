@@ -81,9 +81,14 @@ class VideoEncoder(
                 val buffer = codec.getOutputBuffer(index)
                 val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                 val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_SYNC_FRAME) != 0
-                if (buffer != null && info.size > 0 && !isConfig) {
+                if (buffer != null && info.size > 0) {
                     val data = toBytes(buffer, info.offset, info.size)
-                    onOutput(toAnnexB(data), info.presentationTimeUs, isKeyframe)
+                    if (isConfig) {
+                        val nalus = splitAnnexB(data)
+                        if (nalus.isNotEmpty()) onFormatChanged(nalus)
+                    } else {
+                        onOutput(toAnnexB(data), info.presentationTimeUs, isKeyframe)
+                    }
                 }
             } catch (_: Exception) {
                 break
@@ -142,6 +147,26 @@ class VideoEncoder(
     }
 
     companion object {
+        fun splitAnnexB(data: ByteArray): List<ByteArray> {
+            val nalus = ArrayList<ByteArray>()
+            var start = -1
+            var i = 0
+            while (i + 2 < data.size) {
+                val isStartCode = (data[i] == 0.toByte() && data[i + 1] == 0.toByte() &&
+                    (data[i + 2] == 1.toByte() ||
+                        (i + 3 < data.size && data[i + 2] == 0.toByte() && data[i + 3] == 1.toByte())))
+                if (isStartCode) {
+                    if (start >= 0 && i > start) nalus.add(data.copyOfRange(start, i))
+                    start = if (data[i + 2] == 1.toByte()) i + 3 else i + 4
+                    i = start
+                } else {
+                    i++
+                }
+            }
+            if (start >= 0 && start < data.size) nalus.add(data.copyOfRange(start, data.size))
+            return nalus
+        }
+
         fun toAnnexB(data: ByteArray): ByteArray {
             if (data.size < 4) return data
             val startsWithStartCode =
