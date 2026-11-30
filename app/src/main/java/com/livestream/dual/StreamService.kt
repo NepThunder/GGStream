@@ -280,8 +280,6 @@ class StreamService : Service() {
         bitrateKbps: Int = 0
     ) {
         val base = qualityFor(qualityName)
-        // A custom bitrate from the UI overrides the quality default;
-        // anything outside 2–20 Mbps falls back to the default.
         val quality = if (bitrateKbps in 2000..20000) base.copy(bitrateKbps = bitrateKbps) else base
         updateState { it.copy(quality = qualityName) }
         try {
