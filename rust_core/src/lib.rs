@@ -542,7 +542,6 @@ if let Some(h) = handle {
 h.ring_buffer.push(packet);
 }
 }
-}
 feed_video_to_recorder(&annex_b_data, timestamp_ms, composition_time_ms, is_keyframe);
 }
 pub fn push_encoded_audio_packet(raw_aac_data: Vec<u8>, timestamp_ms: u32) {
@@ -566,7 +565,6 @@ h.ring_buffer.push(OutboundFlvPacket::Audio {
 flv_tag_payload: flv_payload,
 timestamp_ms,
 });
-}
 }
 }
 feed_audio_to_recorder(&raw_aac_data, timestamp_ms);
