@@ -6,7 +6,6 @@ import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 
@@ -225,14 +224,9 @@ object YouTubeLiveManager {
                 auth = auth
             )
             if (thumbnailBytes != null && thumbnailMime != null) {
-                val part = MultipartBody.Part.createFormData(
-                    "media",
-                    "thumbnail",
-                    thumbnailBytes.toRequestBody(thumbnailMime.toMediaTypeOrNull())
-                )
-                YouTubeChatApi.service.setThumbnail(
+                YouTubeUploadApi.service.setThumbnail(
                     videoId = broadcastId,
-                    media = part,
+                    image = thumbnailBytes.toRequestBody(thumbnailMime.toMediaTypeOrNull()),
                     auth = auth
                 )
             }

@@ -8,11 +8,9 @@ import retrofit2.http.Field
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.Header
-import retrofit2.http.Multipart
 import retrofit2.http.POST
-import retrofit2.http.Part
 import retrofit2.http.Query
-import okhttp3.MultipartBody
+import okhttp3.RequestBody
 
 data class BroadcastSnippet(
     @SerializedName("title") val title: String? = null,
@@ -277,14 +275,6 @@ interface YouTubeChatService {
         @Query("part") part: String = "id,contentDetails",
         @Header("Authorization") auth: String
     ): BroadcastItem
-
-    @Multipart
-    @POST("youtube/v3/thumbnails/set")
-    suspend fun setThumbnail(
-        @Query("videoId") videoId: String,
-        @Part media: MultipartBody.Part,
-        @Header("Authorization") auth: String
-    ): ThumbnailSetResponse
 }
 
 object YouTubeChatApi {
@@ -294,4 +284,22 @@ object YouTubeChatApi {
         .build()
 
     val service: YouTubeChatService = retrofit.create(YouTubeChatService::class.java)
+}
+
+interface YouTubeUploadService {
+    @POST("youtube/v3/thumbnails/set")
+    suspend fun setThumbnail(
+        @Query("videoId") videoId: String,
+        @Body image: RequestBody,
+        @Header("Authorization") auth: String
+    ): ThumbnailSetResponse
+}
+
+object YouTubeUploadApi {
+    private val retrofit = Retrofit.Builder()
+        .baseUrl("https://www.googleapis.com/upload/")
+        .addConverterFactory(GsonConverterFactory.create())
+        .build()
+
+    val service: YouTubeUploadService = retrofit.create(YouTubeUploadService::class.java)
 }
