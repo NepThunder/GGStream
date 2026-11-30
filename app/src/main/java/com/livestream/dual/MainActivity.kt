@@ -297,10 +297,6 @@ class MainActivity : ComponentActivity() {
                                 goLiveError = null
                             },
                             onOpenLivestreamSetup = { showLivestreamSetup = true },
-                            onClearBroadcast = {
-                                YouTubeLiveManager.clearBroadcast(this)
-                                savedBroadcast = null
-                            },
                             onConnectYouTube = { launchWebAuth() },
                             onDisconnectYouTube = {
                                 // S5: revoke server-side, then drop the in-memory
@@ -743,7 +739,6 @@ fun LiveStreamScreen(
     goLiveStarting: Boolean = false,
     onModeChange: (String) -> Unit = {},
     onOpenLivestreamSetup: () -> Unit = {},
-    onClearBroadcast: () -> Unit = {},
     onConnectYouTube: () -> Unit = {},
     onDisconnectYouTube: () -> Unit = {},
     onSwitchChannel: () -> Unit = {},
@@ -1071,27 +1066,16 @@ fun LiveStreamScreen(
                             color = TextSecondary
                         )
                         Spacer(Modifier.height(12.dp))
-                        Row {
-                            Button(
-                                onClick = onOpenLivestreamSetup,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = FieldBg,
-                                    contentColor = TextPrimary
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Change livestream", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            TextButton(onClick = onClearBroadcast) {
-                                Text(
-                                    text = "Remove",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = AccentRed
-                                )
-                            }
+                        Button(
+                            onClick = onOpenLivestreamSetup,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = FieldBg,
+                                contentColor = TextPrimary
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Show all", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         }
                     } else {
                         Text(

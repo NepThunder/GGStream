@@ -188,15 +188,32 @@ fun CreateLivestreamScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
-                    Text(
-                        text = "Your livestreams",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Scheduled Livestreams",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = { submit(createNew = true) },
+                            enabled = !creating
+                        ) {
+                            Text(
+                                text = if (creating) "Creating…" else "Create new",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AccentRed
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Pick one to go live on it — or create a new one below.",
+                        text = "Pick one to go live on it.",
                         fontSize = 13.sp,
                         color = TextSecondary
                     )
@@ -509,21 +526,6 @@ fun CreateLivestreamScreen(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-            }
-
-            if (savedBroadcast != null) {
-                TextButton(
-                    onClick = { submit(createNew = true) },
-                    enabled = !creating,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (creating) "Creating…" else "Create a new livestream",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AccentRed
-                    )
-                }
             }
 
             Text(
