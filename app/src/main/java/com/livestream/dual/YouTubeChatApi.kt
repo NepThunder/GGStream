@@ -16,6 +16,8 @@ import okhttp3.MultipartBody
 
 data class BroadcastSnippet(
     @SerializedName("title") val title: String? = null,
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("scheduledStartTime") val scheduledStartTime: String? = null,
     @SerializedName("liveChatId") val liveChatId: String? = null
 )
 
@@ -94,6 +96,10 @@ data class StreamCdn(
 data class LiveStreamItem(
     @SerializedName("id") val id: String? = null,
     @SerializedName("cdn") val cdn: StreamCdn? = null
+)
+
+data class LiveStreamsResponse(
+    @SerializedName("items") val items: List<LiveStreamItem> = emptyList()
 )
 
 data class ThumbnailSetResponse(
@@ -221,11 +227,19 @@ interface YouTubeChatService {
 
     @GET("youtube/v3/liveBroadcasts")
     suspend fun listLiveBroadcasts(
-        @Query("part") part: String = "snippet,status",
+        @Query("part") part: String = "snippet,status,contentDetails",
         @Query("mine") mine: Boolean = true,
+        @Query("broadcastStatus") broadcastStatus: String? = null,
         @Query("maxResults") maxResults: Int = 50,
         @Header("Authorization") auth: String
     ): LiveBroadcastsResponse
+
+    @GET("youtube/v3/liveStreams")
+    suspend fun listLiveStreams(
+        @Query("part") part: String = "snippet,cdn,contentDetails",
+        @Query("id") id: String,
+        @Header("Authorization") auth: String
+    ): LiveStreamsResponse
 
     @GET("youtube/v3/liveChat/messages")
     suspend fun listChatMessages(

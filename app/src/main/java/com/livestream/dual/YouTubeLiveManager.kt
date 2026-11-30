@@ -75,6 +75,104 @@ object YouTubeLiveManager {
             .apply()
     }
 
+    suspend fun listScheduledBroadcasts(context: Context): Result<List<BroadcastItem>> =
+        withContext(Dispatchers.IO) {
+            val token = when (val r = YouTubeAuth.accessToken(context)) {
+                is YouTubeAuth.TokenResult.Ok -> r.token
+                is YouTubeAuth.TokenResult.Error ->
+                    return@withContext Result.failure(Exception(r.message))
+            }
+            val auth = "Bearer $token"
+            try {
+                val upcoming = YouTubeChatApi.service.listLiveBroadcasts(
+                    broadcastStatus = "upcoming",
+                    auth = auth
+                ).items
+                val live = YouTubeChatApi.service.listLiveBroadcasts(
+                    broadcastStatus = "live",
+                    auth = auth
+                ).items
+                val seen = LinkedHashMap<String, BroadcastItem>()
+                (upcoming + live).forEach { item ->
+                    item.id?.let { seen[it] = item }
+                }
+                Result.success(seen.values.toList())
+            } catch (e: HttpException) {
+                Log.e("YouTubeLiveManager", "List broadcasts failed: HTTP ${e.code()}", e)
+                Result.failure(Exception(ChatManager.youtubeErrorMessage(e)))
+            } catch (e: Exception) {
+                Log.e("YouTubeLiveManager", "List broadcasts failed", e)
+                Result.failure(Exception(e.message ?: "Could not reach YouTube"))
+            }
+        }
+
+    suspend fun useExistingBroadcast(
+        context: Context,
+        broadcast: BroadcastItem
+    ): Result<SavedBroadcast> = withContext(Dispatchers.IO) {
+        val token = when (val r = YouTubeAuth.accessToken(context)) {
+            is YouTubeAuth.TokenResult.Ok -> r.token
+            is YouTubeAuth.TokenResult.Error ->
+                return@withContext Result.failure(Exception(r.message))
+        }
+        val auth = "Bearer $token"
+        val broadcastId = broadcast.id
+            ?: return@withContext Result.failure(Exception("This livestream has no id"))
+        val title = broadcast.snippet?.title?.ifBlank { null } ?: DEFAULT_TITLE
+        val description = broadcast.snippet?.description ?: ""
+        val privacyStatus = broadcast.status?.privacyStatus ?: PRIVACY_PUBLIC
+        try {
+            var streamId = broadcast.contentDetails?.boundStreamId
+            if (streamId.isNullOrBlank()) {
+                val stream = YouTubeChatApi.service.insertLiveStream(
+                    auth = auth,
+                    body = LiveStreamCreateRequest(
+                        snippet = StreamSnippetCreate(title = title)
+                    )
+                )
+                streamId = stream.id
+                    ?: return@withContext Result.failure(
+                        Exception("YouTube did not return a stream id")
+                    )
+                YouTubeChatApi.service.bindLiveBroadcast(
+                    broadcastId = broadcastId,
+                    streamId = streamId,
+                    auth = auth
+                )
+            }
+            val streams = YouTubeChatApi.service.listLiveStreams(
+                id = streamId,
+                auth = auth
+            ).items
+            val ingestion = streams.firstOrNull()?.cdn?.ingestionInfo
+            val rtmpUrl = ingestion?.ingestionAddress
+            val streamKey = ingestion?.streamName
+            if (rtmpUrl.isNullOrBlank() || streamKey.isNullOrBlank()) {
+                return@withContext Result.failure(
+                    Exception("YouTube did not return an RTMP address for this livestream")
+                )
+            }
+            val saved = SavedBroadcast(
+                id = broadcastId,
+                title = title,
+                description = description,
+                privacyStatus = privacyStatus,
+                rtmpUrl = rtmpUrl,
+                streamKey = streamKey,
+                liveChatId = broadcast.snippet?.liveChatId
+            )
+            saveBroadcast(context, saved)
+            Log.i("YouTubeLiveManager", "Using existing livestream: $broadcastId ($title)")
+            Result.success(saved)
+        } catch (e: HttpException) {
+            Log.e("YouTubeLiveManager", "Use existing livestream failed: HTTP ${e.code()}", e)
+            Result.failure(Exception(ChatManager.youtubeErrorMessage(e)))
+        } catch (e: Exception) {
+            Log.e("YouTubeLiveManager", "Use existing livestream failed", e)
+            Result.failure(Exception(e.message ?: "Could not reach YouTube"))
+        }
+    }
+
     suspend fun createLivestream(
         context: Context,
         title: String,
