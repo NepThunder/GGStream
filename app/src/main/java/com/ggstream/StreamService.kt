@@ -441,6 +441,8 @@ class StreamService : Service() {
             onFormatChanged = { params ->
                 try {
                     videoFormatAtMs = SystemClock.elapsedRealtime()
+                    val sizes = params.joinToString(",") { it.size.toString() }
+                    Log.i("StreamService", "fmt-changed isHevc=$isHevc params=${params.size} sizes=[$sizes] at +${videoFormatAtMs - streamStartedAtMs}ms")
                     if (isHevc && params.size >= 3) {
                         val vps = params[0]
                         val sps = params[1]
