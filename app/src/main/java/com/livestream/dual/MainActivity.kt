@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
     private var overlayGranted by mutableStateOf(false)
     private var chatEnabled by mutableStateOf(true)
     private var chatError by mutableStateOf<String?>(null)
-    private var streamMode by mutableStateOf(StreamService.STREAM_MODE_RTMP)
+    private var streamMode by mutableStateOf(StreamService.STREAM_MODE_YOUTUBE)
     private var savedBroadcast by mutableStateOf<SavedBroadcast?>(null)
     private var showLivestreamSetup by mutableStateOf(false)
     private var goLiveError by mutableStateOf<String?>(null)
@@ -98,13 +98,9 @@ class MainActivity : ComponentActivity() {
     private fun savedChatEnabled(): Boolean = prefs.getBoolean("chat_overlay_enabled", true)
     private fun savedStreamMode(): String {
         val stored = prefs.getString("stream_mode", null)
-        if (stored != null) return stored
-        return when {
-            YouTubeLiveManager.getSavedBroadcast(this) != null -> StreamService.STREAM_MODE_YOUTUBE
-            savedStreamKey().isNotBlank() -> StreamService.STREAM_MODE_RTMP
-            YouTubeAuth.isSignedIn(this) -> StreamService.STREAM_MODE_YOUTUBE
-            else -> StreamService.STREAM_MODE_RTMP
-        }
+        // The old RTMP mode now lives under the YouTube tab.
+        if (stored == StreamService.STREAM_MODE_RTMP) return StreamService.STREAM_MODE_YOUTUBE
+        return stored ?: StreamService.STREAM_MODE_YOUTUBE
     }
 
     private fun saveStreamMode(mode: String) {
@@ -733,7 +729,7 @@ fun LiveStreamScreen(
     overlayGranted: Boolean = false,
     chatEnabled: Boolean = true,
     chatError: String? = null,
-    streamMode: String = StreamService.STREAM_MODE_RTMP,
+    streamMode: String = StreamService.STREAM_MODE_YOUTUBE,
     savedBroadcast: SavedBroadcast? = null,
     goLiveError: String? = null,
     goLiveStarting: Boolean = false,
@@ -1010,18 +1006,20 @@ fun LiveStreamScreen(
                         modifier = Modifier.weight(1f)
                     )
                     SourceOption(
-                        label = "RTMP",
-                        selected = streamMode == StreamService.STREAM_MODE_RTMP,
-                        onClick = { onModeChange(StreamService.STREAM_MODE_RTMP) },
+                        label = "TikTok",
+                        selected = streamMode == StreamService.STREAM_MODE_TIKTOK,
+                        onClick = { onModeChange(StreamService.STREAM_MODE_TIKTOK) },
                         modifier = Modifier.weight(1f)
                     )
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = if (streamMode == StreamService.STREAM_MODE_YOUTUBE) {
-                        "Connect YouTube and go live — no stream key to copy."
-                    } else {
-                        "Enter an RTMP URL and stream key yourself."
+                    text = when (streamMode) {
+                        StreamService.STREAM_MODE_YOUTUBE ->
+                            "Connect YouTube and go live — no stream key to copy."
+                        StreamService.STREAM_MODE_TIKTOK ->
+                            "TikTok isn't available yet."
+                        else -> "Enter an RTMP URL and stream key yourself."
                     },
                     fontSize = 12.sp,
                     color = TextSecondary
@@ -1100,7 +1098,7 @@ fun LiveStreamScreen(
             }
         }
 
-        if (!live && streamMode == StreamService.STREAM_MODE_RTMP) {
+        if (!live && streamMode == StreamService.STREAM_MODE_YOUTUBE) {
             StreamField(
                 value = youtubeUrl,
                 onValueChange = { youtubeUrl = it },
@@ -1116,18 +1114,20 @@ fun LiveStreamScreen(
             )
         }
 
-        ChatCard(
-            ytSignedIn = ytSignedIn,
-            ytChannel = ytChannel,
-            overlayGranted = overlayGranted,
-            chatEnabled = chatEnabled,
-            chatError = chatError,
-            onConnectYouTube = onConnectYouTube,
-            onDisconnectYouTube = onDisconnectYouTube,
-            onSwitchChannel = onSwitchChannel,
-            onAllowOverlay = onAllowOverlay,
-            onToggleChat = onToggleChat
-        )
+        if (streamMode == StreamService.STREAM_MODE_YOUTUBE) {
+            ChatCard(
+                ytSignedIn = ytSignedIn,
+                ytChannel = ytChannel,
+                overlayGranted = overlayGranted,
+                chatEnabled = chatEnabled,
+                chatError = chatError,
+                onConnectYouTube = onConnectYouTube,
+                onDisconnectYouTube = onDisconnectYouTube,
+                onSwitchChannel = onSwitchChannel,
+                onAllowOverlay = onAllowOverlay,
+                onToggleChat = onToggleChat
+            )
+        }
 
         if (live) {
             Button(
@@ -1200,7 +1200,7 @@ fun LiveStreamScreen(
                         .padding(12.dp)
                 )
             }
-        } else {
+        } else if (streamMode == StreamService.STREAM_MODE_RTMP) {
             Button(
                 onClick = { onStart(youtubeUrl, youtubeKey, source, quality, bitrateKbps) },
                 enabled = youtubeKey.isNotBlank() && !goLiveStarting,
