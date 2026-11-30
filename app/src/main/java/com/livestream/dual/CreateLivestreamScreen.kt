@@ -81,6 +81,69 @@ fun CreateLivestreamScreen(
         result.onFailure { broadcastsError = it.message ?: "Could not load your livestreams." }
     }
 
+    // Reads the picked thumbnail (if any) on IO. Returns null on failure
+    // (error is already set); (null, null) means no thumbnail was picked.
+    suspend fun loadThumbnail(): Pair<ByteArray?, String?>? {
+        if (thumbnailUri == null) return null to null
+        val (bytes, mime) = withContext(Dispatchers.IO) {
+            readThumbnailBytes(context, thumbnailUri!!)
+        }
+        if (bytes == null) {
+            error = "Could not read the thumbnail image."
+            return null
+        }
+        if (bytes.size > 50 * 1024 * 1024) {
+            error = "Thumbnail must be under 50 MB."
+            return null
+        }
+        return bytes to mime
+    }
+
+    // Primary button: updates the saved livestream, or creates one when
+    // there is none. The secondary button always creates a new one.
+    fun submit(createNew: Boolean) {
+        if (creating) return
+        creating = true
+        error = null
+        scope.launch {
+            val thumb = loadThumbnail()
+            if (thumb == null) {
+                creating = false
+                return@launch
+            }
+            val (thumbBytes, thumbMime) = thumb
+            val result = if (!createNew && savedBroadcast != null) {
+                YouTubeLiveManager.updateLivestream(
+                    context = context,
+                    broadcast = savedBroadcast,
+                    title = title,
+                    description = description,
+                    privacyStatus = privacy,
+                    thumbnailBytes = thumbBytes,
+                    thumbnailMime = thumbMime
+                )
+            } else {
+                YouTubeLiveManager.createLivestream(
+                    context = context,
+                    title = title,
+                    description = description,
+                    privacyStatus = privacy,
+                    thumbnailBytes = thumbBytes,
+                    thumbnailMime = thumbMime
+                )
+            }
+            creating = false
+            result.onSuccess { onSaved(it) }
+            result.onFailure {
+                error = it.message ?: if (!createNew && savedBroadcast != null) {
+                    "Could not update the livestream."
+                } else {
+                    "Could not create the livestream."
+                }
+            }
+        }
+    }
+
     Surface(
         color = Bg,
         modifier = Modifier.fillMaxSize()
@@ -396,64 +459,7 @@ fun CreateLivestreamScreen(
             }
 
             Button(
-                onClick = {
-                    if (creating) return@Button
-                    creating = true
-                    error = null
-                    scope.launch {
-                        val thumbBytes: ByteArray?
-                        val thumbMime: String?
-                        if (thumbnailUri != null) {
-                            val (bytes, mime) = withContext(Dispatchers.IO) {
-                                readThumbnailBytes(context, thumbnailUri!!)
-                            }
-                            if (bytes == null) {
-                                error = "Could not read the thumbnail image."
-                                creating = false
-                                return@launch
-                            }
-                            if (bytes.size > 50 * 1024 * 1024) {
-                                error = "Thumbnail must be under 50 MB."
-                                creating = false
-                                return@launch
-                            }
-                            thumbBytes = bytes
-                            thumbMime = mime
-                        } else {
-                            thumbBytes = null
-                            thumbMime = null
-                        }
-                        val result = if (savedBroadcast != null) {
-                            YouTubeLiveManager.updateLivestream(
-                                context = context,
-                                broadcast = savedBroadcast,
-                                title = title,
-                                description = description,
-                                privacyStatus = privacy,
-                                thumbnailBytes = thumbBytes,
-                                thumbnailMime = thumbMime
-                            )
-                        } else {
-                            YouTubeLiveManager.createLivestream(
-                                context = context,
-                                title = title,
-                                description = description,
-                                privacyStatus = privacy,
-                                thumbnailBytes = thumbBytes,
-                                thumbnailMime = thumbMime
-                            )
-                        }
-                        creating = false
-                        result.onSuccess { onSaved(it) }
-                        result.onFailure {
-                            error = it.message ?: if (savedBroadcast == null) {
-                                "Could not create the livestream."
-                            } else {
-                                "Could not update the livestream."
-                            }
-                        }
-                    }
-                },
+                onClick = { submit(createNew = false) },
                 enabled = !creating,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,
@@ -475,6 +481,21 @@ fun CreateLivestreamScreen(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+
+            if (savedBroadcast != null) {
+                TextButton(
+                    onClick = { submit(createNew = true) },
+                    enabled = !creating,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (creating) "Creating…" else "Create a new livestream",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AccentRed
+                    )
+                }
             }
 
             Text(
