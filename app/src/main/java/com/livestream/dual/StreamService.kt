@@ -236,6 +236,7 @@ class StreamService : Service() {
                         val manager =
                             getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                         val projection = manager.getMediaProjection(resultCode, resultData!!)
+                            ?: throw IllegalStateException("MediaProjection is null — screen capture consent was denied or the token is invalid")
                         mediaProjection = projection
                         projection.registerCallback(object : MediaProjection.Callback() {
                             override fun onStop() {
