@@ -109,44 +109,6 @@ fun CreateLivestreamScreen(
                 Spacer(Modifier.width(64.dp))
             }
 
-            if (savedBroadcast != null) {
-                Surface(
-                    color = CardBg,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(18.dp)) {
-                        Text(
-                            text = "Current livestream",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TextSecondary
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = savedBroadcast.title,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = when (savedBroadcast.privacyStatus) {
-                                YouTubeLiveManager.PRIVACY_PUBLIC -> "Public"
-                                YouTubeLiveManager.PRIVACY_UNLISTED -> "Unlisted"
-                                else -> "Private"
-                            },
-                            fontSize = 13.sp,
-                            color = TextSecondary
-                        )
-                        Text(
-                            text = "Going live uses this livestream — no stream key needed.",
-                            fontSize = 13.sp,
-                            color = TextSecondary
-                        )
-                    }
-                }
-            }
-
             Surface(
                 color = CardBg,
                 shape = RoundedCornerShape(20.dp),
