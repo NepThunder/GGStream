@@ -270,7 +270,11 @@ impl Mp4Recorder {
         }
         match self.writer.finish() {
             Ok(_file) => {}
-            Err(e) => self.fail(format!("finalize failed: {e}")),
+            Err(e) => {
+                if self.error.is_none() {
+                    self.error = Some(format!("finalize failed: {e}"));
+                }
+            }
         }
         self.stats()
     }
