@@ -1178,7 +1178,7 @@ fun LiveStreamScreen(
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1402,7 +1402,6 @@ fun LiveStreamScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(20.dp))
         }
 
         if (!live && !recording) {
@@ -1430,7 +1429,6 @@ fun LiveStreamScreen(
                     )
                 }
             }
-            Spacer(Modifier.height(20.dp))
         }
 
         if (!live && !recording) {
@@ -1950,7 +1948,6 @@ fun LiveStreamScreen(
                         color = TextSecondary
                     )
                 }
-                Spacer(Modifier.height(20.dp))
             }
 
             if (!recording) {
@@ -1994,7 +1991,6 @@ fun LiveStreamScreen(
                         color = TextSecondary
                     )
                 }
-                Spacer(Modifier.height(20.dp))
             }
 
             if (!recording) {
@@ -2026,7 +2022,6 @@ fun LiveStreamScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(20.dp))
             }
 
             if (!recording) {
@@ -2067,7 +2062,6 @@ fun LiveStreamScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(20.dp))
             }
 
             if (!recording) {
@@ -2105,7 +2099,6 @@ fun LiveStreamScreen(
                         color = TextSecondary
                     )
                 }
-                Spacer(Modifier.height(20.dp))
             }
 
             if (!recording) {
@@ -2165,7 +2158,6 @@ fun LiveStreamScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(20.dp))
             }
 
             if (!recording) {
@@ -2200,7 +2192,6 @@ fun LiveStreamScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(20.dp))
             }
 
             if (recording) {
