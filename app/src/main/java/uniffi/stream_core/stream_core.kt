@@ -737,6 +737,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -768,11 +770,13 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_uniffi_stream_core_fn_func_set_audio_sequence_header(`audioSpecificConfig`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_uniffi_stream_core_fn_func_set_hevc_sequence_header(`vps`: RustBuffer.ByValue,`sps`: RustBuffer.ByValue,`pps`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_uniffi_stream_core_fn_func_set_video_sequence_header(`target`: RustBuffer.ByValue,`sps`: RustBuffer.ByValue,`pps`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_uniffi_stream_core_fn_func_start_dual_stream(`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_uniffi_stream_core_fn_func_start_recording(`fd`: Int,`width`: Int,`height`: Int,`fps`: Int,`audioSampleRate`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_uniffi_stream_core_fn_func_start_recording(`fd`: Int,`width`: Int,`height`: Int,`fps`: Int,`audioSampleRate`: Int,`codec`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_uniffi_stream_core_fn_func_stop_dual_stream(uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -906,6 +910,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_uniffi_stream_core_checksum_func_set_audio_sequence_header(
     ): Short
+    fun uniffi_uniffi_stream_core_checksum_func_set_hevc_sequence_header(
+    ): Short
     fun uniffi_uniffi_stream_core_checksum_func_set_video_sequence_header(
     ): Short
     fun uniffi_uniffi_stream_core_checksum_func_start_dual_stream(
@@ -957,13 +963,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_uniffi_stream_core_checksum_func_set_audio_sequence_header() != 36985.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_uniffi_stream_core_checksum_func_set_hevc_sequence_header() != 6940.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_uniffi_stream_core_checksum_func_set_video_sequence_header() != 5253.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_uniffi_stream_core_checksum_func_start_dual_stream() != 9209.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_uniffi_stream_core_checksum_func_start_recording() != 57352.toShort()) {
+    if (lib.uniffi_uniffi_stream_core_checksum_func_start_recording() != 40426.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_uniffi_stream_core_checksum_func_stop_dual_stream() != 26392.toShort()) {
@@ -1724,6 +1733,36 @@ public object FfiConverterTypeStreamTarget: FfiConverterRustBuffer<StreamTarget>
 
 
 
+enum class VideoCodec {
+    
+    H264,
+    HEVC;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeVideoCodec: FfiConverterRustBuffer<VideoCodec> {
+    override fun read(buf: ByteBuffer) = try {
+        VideoCodec.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: VideoCodec) = 4UL
+
+    override fun write(value: VideoCodec, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 /**
  * @suppress
  */
@@ -1816,6 +1855,14 @@ public object FfiConverterSequenceTypeLayerQuad: FfiConverterRustBuffer<List<Lay
 }
     
     
+ fun `setHevcSequenceHeader`(`vps`: kotlin.ByteArray, `sps`: kotlin.ByteArray, `pps`: kotlin.ByteArray)
+        = 
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_uniffi_stream_core_fn_func_set_hevc_sequence_header(
+        FfiConverterByteArray.lower(`vps`),FfiConverterByteArray.lower(`sps`),FfiConverterByteArray.lower(`pps`),_status)
+}
+    
+    
  fun `setVideoSequenceHeader`(`target`: StreamTarget, `sps`: kotlin.ByteArray, `pps`: kotlin.ByteArray)
         = 
     uniffiRustCall() { _status ->
@@ -1834,11 +1881,11 @@ public object FfiConverterSequenceTypeLayerQuad: FfiConverterRustBuffer<List<Lay
     
     
 
-    @Throws(StreamException::class) fun `startRecording`(`fd`: kotlin.Int, `width`: kotlin.UInt, `height`: kotlin.UInt, `fps`: kotlin.UInt, `audioSampleRate`: kotlin.UInt)
+    @Throws(StreamException::class) fun `startRecording`(`fd`: kotlin.Int, `width`: kotlin.UInt, `height`: kotlin.UInt, `fps`: kotlin.UInt, `audioSampleRate`: kotlin.UInt, `codec`: VideoCodec)
         = 
     uniffiRustCallWithError(StreamException) { _status ->
     UniffiLib.INSTANCE.uniffi_uniffi_stream_core_fn_func_start_recording(
-        FfiConverterInt.lower(`fd`),FfiConverterUInt.lower(`width`),FfiConverterUInt.lower(`height`),FfiConverterUInt.lower(`fps`),FfiConverterUInt.lower(`audioSampleRate`),_status)
+        FfiConverterInt.lower(`fd`),FfiConverterUInt.lower(`width`),FfiConverterUInt.lower(`height`),FfiConverterUInt.lower(`fps`),FfiConverterUInt.lower(`audioSampleRate`),FfiConverterTypeVideoCodec.lower(`codec`),_status)
 }
     
     
