@@ -16,6 +16,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
@@ -407,7 +408,11 @@ class StreamService : Service() {
         return if (isPortrait) h to w else w to h
     }
 
-    private fun createEncoders(quality: Quality, videoCodec: String = REC_CODEC_H264): Pair<VideoEncoder, AudioEncoder> {
+    private fun createEncoders(
+        quality: Quality,
+        videoCodec: String = REC_CODEC_H264,
+        bitrateMode: Int = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+    ): Pair<VideoEncoder, AudioEncoder> {
         videoPtsBaseUs = -1L
         audioPtsBaseUs = -1L
         videoFramesPushed.set(0)
@@ -459,7 +464,8 @@ class StreamService : Service() {
                     Log.e("StreamService", "set video seq header failed", e)
                 }
             },
-            mimeType = mimeType
+            mimeType = mimeType,
+            bitrateMode = bitrateMode
         )
         val audio = AudioEncoder(
             sampleRate = 44100, bitrateKbps = 160,
@@ -741,7 +747,11 @@ class StreamService : Service() {
                 stopSelf()
                 return
             }
-            val (youtubeVideo, audio) = createEncoders(recQuality, codec)
+            val (youtubeVideo, audio) = createEncoders(
+                recQuality,
+                codec,
+                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+            )
             youtubeEncoder = youtubeVideo
             audioEncoder = audio
             youtubeVideo.start()

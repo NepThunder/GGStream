@@ -4,8 +4,6 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Bundle
-import android.os.Handler
-import android.os.HandlerThread
 import android.view.Surface
 import java.nio.ByteBuffer
 
@@ -16,11 +14,11 @@ class VideoEncoder(
     private val bitrateKbps: Int,
     private val onOutput: (data: ByteArray, ptsUs: Long, isKeyframe: Boolean) -> Unit,
     private val onFormatChanged: (params: List<ByteArray>) -> Unit,
-    private val mimeType: String = MediaFormat.MIMETYPE_VIDEO_AVC
+    private val mimeType: String = MediaFormat.MIMETYPE_VIDEO_AVC,
+    private val bitrateMode: Int = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
 ) {
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
-    private var drainThread: HandlerThread? = null
     @Volatile
     private var running = false
 
@@ -34,7 +32,7 @@ class VideoEncoder(
             MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
         )
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateKbps * 1000)
-        format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+        format.setInteger(MediaFormat.KEY_BITRATE_MODE, bitrateMode)
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             format.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
@@ -43,6 +41,53 @@ class VideoEncoder(
         format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
         val codec = MediaCodec.createEncoderByType(mimeType)
+        codec.setCallback(object : MediaCodec.Callback() {
+            override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
+            }
+
+            override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+                if (!running) {
+                    try {
+                        codec.releaseOutputBuffer(index, false)
+                    } catch (_: Exception) {
+                    }
+                    return
+                }
+                try {
+                    val buffer = codec.getOutputBuffer(index)
+                    val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                    val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_SYNC_FRAME) != 0
+                    if (buffer != null && info.size > 0) {
+                        val data = readAnnexB(buffer, info.offset, info.size)
+                        if (isConfig) {
+                            val nalus = splitAnnexB(data)
+                            if (nalus.isNotEmpty()) onFormatChanged(nalus)
+                        } else {
+                            onOutput(data, info.presentationTimeUs, isKeyframe)
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    try {
+                        codec.releaseOutputBuffer(index, false)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
+            }
+
+            override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+                if (!running) return
+                val params = ArrayList<ByteArray>()
+                for (i in 0 until 3) {
+                    val csd = format.getByteBuffer("csd-$i")?.let { toBytes(it) } ?: break
+                    params.add(csd)
+                }
+                if (params.isNotEmpty()) onFormatChanged(params)
+            }
+        })
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         inputSurface = codec.createInputSurface()
         this.codec = codec
@@ -52,53 +97,6 @@ class VideoEncoder(
         val codec = codec ?: throw IllegalStateException("encoder not configured")
         running = true
         codec.start()
-        val thread = HandlerThread("video-drain").apply { start() }
-        drainThread = thread
-        Handler(thread.looper).post { drainLoop() }
-    }
-
-    private fun drainLoop() {
-        val codec = codec ?: return
-        val info = MediaCodec.BufferInfo()
-        while (running) {
-            val index = try {
-                codec.dequeueOutputBuffer(info, 10_000)
-            } catch (_: Exception) {
-                break
-            }
-            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                val format = codec.outputFormat
-                val params = ArrayList<ByteArray>()
-                for (i in 0 until 3) {
-                    val csd = format.getByteBuffer("csd-$i")?.let { toBytes(it) } ?: break
-                    params.add(csd)
-                }
-                if (params.isNotEmpty()) onFormatChanged(params)
-                continue
-            }
-            if (index < 0) continue
-            try {
-                val buffer = codec.getOutputBuffer(index)
-                val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
-                val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_SYNC_FRAME) != 0
-                if (buffer != null && info.size > 0) {
-                    val data = toBytes(buffer, info.offset, info.size)
-                    if (isConfig) {
-                        val nalus = splitAnnexB(data)
-                        if (nalus.isNotEmpty()) onFormatChanged(nalus)
-                    } else {
-                        onOutput(toAnnexB(data), info.presentationTimeUs, isKeyframe)
-                    }
-                }
-            } catch (_: Exception) {
-                break
-            } finally {
-                try {
-                    codec.releaseOutputBuffer(index, false)
-                } catch (_: Exception) {
-                }
-            }
-        }
     }
 
     fun requestSyncFrame() {
@@ -113,7 +111,6 @@ class VideoEncoder(
 
     fun stop() {
         running = false
-        drainThread?.quitSafely()
         try {
             inputSurface?.release()
         } catch (_: Exception) {
@@ -128,7 +125,6 @@ class VideoEncoder(
         }
         codec = null
         inputSurface = null
-        drainThread = null
     }
 
     private fun toBytes(buffer: ByteBuffer): ByteArray {
@@ -137,13 +133,57 @@ class VideoEncoder(
         return bytes
     }
 
-    private fun toBytes(buffer: ByteBuffer, offset: Int, size: Int): ByteArray {
+    private fun readAnnexB(buffer: ByteBuffer, offset: Int, size: Int): ByteArray {
         val dup = buffer.duplicate()
         dup.position(offset)
         dup.limit(offset + size)
-        val bytes = ByteArray(size)
-        dup.get(bytes)
-        return bytes
+        val head = ByteArray(minOf(4, size))
+        dup.get(head)
+        val startsWithStartCode = size >= 3 &&
+            head[0] == 0.toByte() && head[1] == 0.toByte() &&
+            (head[2] == 1.toByte() || (size >= 4 && head[2] == 0.toByte() && head[3] == 1.toByte()))
+        if (startsWithStartCode) {
+            val out = ByteArray(size)
+            dup.position(offset)
+            dup.get(out)
+            return out
+        }
+        var total = 0
+        var pos = offset
+        while (pos + 4 <= offset + size) {
+            val nalSize = ((buffer.get(pos).toInt() and 0xFF) shl 24) or
+                ((buffer.get(pos + 1).toInt() and 0xFF) shl 16) or
+                ((buffer.get(pos + 2).toInt() and 0xFF) shl 8) or
+                (buffer.get(pos + 3).toInt() and 0xFF)
+            if (nalSize <= 0 || pos + 4 + nalSize > offset + size) break
+            total += 4 + nalSize
+            pos += 4 + nalSize
+        }
+        if (total == 0) {
+            val out = ByteArray(size)
+            dup.position(offset)
+            dup.get(out)
+            return out
+        }
+        val out = ByteArray(total)
+        var outPos = 0
+        pos = offset
+        while (pos + 4 <= offset + size && outPos + 4 <= total) {
+            val nalSize = ((buffer.get(pos).toInt() and 0xFF) shl 24) or
+                ((buffer.get(pos + 1).toInt() and 0xFF) shl 16) or
+                ((buffer.get(pos + 2).toInt() and 0xFF) shl 8) or
+                (buffer.get(pos + 3).toInt() and 0xFF)
+            if (nalSize <= 0 || pos + 4 + nalSize > offset + size) break
+            out[outPos++] = 0
+            out[outPos++] = 0
+            out[outPos++] = 0
+            out[outPos++] = 1
+            dup.position(pos + 4)
+            dup.get(out, outPos, nalSize)
+            outPos += nalSize
+            pos += 4 + nalSize
+        }
+        return if (outPos == total) out else out.copyOf(outPos)
     }
 
     companion object {
@@ -165,33 +205,6 @@ class VideoEncoder(
             }
             if (start >= 0 && start < data.size) nalus.add(data.copyOfRange(start, data.size))
             return nalus
-        }
-
-        fun toAnnexB(data: ByteArray): ByteArray {
-            if (data.size < 4) return data
-            val startsWithStartCode =
-                (data[0] == 0.toByte() && data[1] == 0.toByte() && data[2] == 0.toByte() && data[3] == 1.toByte()) ||
-                    (data[0] == 0.toByte() && data[1] == 0.toByte() && data[2] == 1.toByte())
-            if (startsWithStartCode) return data
-            val out = ArrayList<Byte>()
-            var offset = 0
-            while (offset + 4 <= data.size) {
-                val nalSize = ((data[offset].toInt() and 0xFF) shl 24) or
-                    ((data[offset + 1].toInt() and 0xFF) shl 16) or
-                    ((data[offset + 2].toInt() and 0xFF) shl 8) or
-                    (data[offset + 3].toInt() and 0xFF)
-                if (nalSize <= 0 || offset + 4 + nalSize > data.size) break
-                out.add(0)
-                out.add(0)
-                out.add(0)
-                out.add(1)
-                for (i in 0 until nalSize) out.add(data[offset + 4 + i])
-                offset += 4 + nalSize
-            }
-            if (out.isEmpty()) return data
-            val result = ByteArray(out.size)
-            for (i in out.indices) result[i] = out[i]
-            return result
         }
     }
 }
