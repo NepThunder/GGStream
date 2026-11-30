@@ -49,12 +49,13 @@ class ChatOverlay(private val context: Context) {
     private var fullHeightPx = 0
     private var chatInput: EditText? = null
     private var isDragging = false
+    private var restY = 0
     private var keyboardListener: ViewTreeObserver.OnGlobalLayoutListener? = null
 
     val isShowing: Boolean get() = root != null
     val isMinimized: Boolean get() = bubbleView != null
 
-    private fun adjustHeightForKeyboard(source: String) {
+    private fun adjustPositionForKeyboard(source: String) {
         if (isDragging) return
         val p2 = params
         val r = root
@@ -63,11 +64,24 @@ class ChatOverlay(private val context: Context) {
             r.getWindowVisibleDisplayFrame(rect)
             val dm2 = context.resources.displayMetrics
             val screenH = dm2.heightPixels
-            fullHeightPx = computeFullHeightPx(screenH, dm2.density)
-            val targetH = computeTargetHeight(rect.bottom, screenH, p2.y, fullHeightPx, p2.height, dm2.density)
-            if (p2.height != targetH) {
-                Log.i("ChatOverlay", "$source resizing ${p2.height} -> $targetH (visibleBottom=${rect.bottom} keyboardH=${screenH - rect.bottom})")
-                p2.height = targetH
+            val keyboardH = screenH - rect.bottom
+            var changed = false
+            if (keyboardH <= (100 * dm2.density).toInt()) {
+                val newFullH = computeFullHeightPx(screenH, dm2.density)
+                if (newFullH != p2.height) {
+                    fullHeightPx = newFullH
+                    Log.i("ChatOverlay", "$source rotation height ${p2.height} -> $newFullH")
+                    p2.height = newFullH
+                    changed = true
+                }
+            }
+            val targetY = computePanY(rect.bottom, screenH, p2.height, restY, dm2.density)
+            if (p2.y != targetY) {
+                Log.i("ChatOverlay", "$source panning y ${p2.y} -> $targetY (visibleBottom=${rect.bottom} keyboardH=$keyboardH height=${p2.height})")
+                p2.y = targetY
+                changed = true
+            }
+            if (changed) {
                 try { windowManager.updateViewLayout(r, p2) } catch (_: Exception) {}
             }
         }
@@ -97,11 +111,12 @@ class ChatOverlay(private val context: Context) {
         }
         params = p
         fullHeightPx = heightPx
+        restY = p.y
         val layout = buildView(dm.density)
         root = layout
         windowManager.addView(layout, p)
         val listener = ViewTreeObserver.OnGlobalLayoutListener {
-            adjustHeightForKeyboard("layout")
+            adjustPositionForKeyboard("layout")
         }
         keyboardListener = listener
         layout.viewTreeObserver.addOnGlobalLayoutListener(listener)
@@ -435,6 +450,7 @@ class ChatOverlay(private val context: Context) {
                         )
                         p.x = newX
                         p.y = newY
+                        restY = newY
                         try {
                             windowManager.updateViewLayout(root, p)
                         } catch (_: Exception) {
@@ -443,7 +459,7 @@ class ChatOverlay(private val context: Context) {
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         isDragging = false
-                        adjustHeightForKeyboard("drag-end")
+                        adjustPositionForKeyboard("drag-end")
                         return true
                     }
                 }
