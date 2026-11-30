@@ -729,6 +729,14 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -748,8 +756,12 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_uniffi_stream_core_fn_func_consume_keyframe_request(`target`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    fun uniffi_uniffi_stream_core_fn_func_get_recording_stats(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_uniffi_stream_core_fn_func_get_stream_stats(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_uniffi_stream_core_fn_func_is_recording(uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     fun uniffi_uniffi_stream_core_fn_func_push_encoded_audio_packet(`rawAacData`: RustBuffer.ByValue,`timestampMs`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_uniffi_stream_core_fn_func_push_encoded_video_packet(`target`: RustBuffer.ByValue,`annexBData`: RustBuffer.ByValue,`timestampMs`: Int,`compositionTimeMs`: Int,`isKeyframe`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -760,8 +772,12 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_uniffi_stream_core_fn_func_start_dual_stream(`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_uniffi_stream_core_fn_func_start_recording(`fd`: Int,`width`: Int,`height`: Int,`fps`: Int,`audioSampleRate`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_uniffi_stream_core_fn_func_stop_dual_stream(uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_uniffi_stream_core_fn_func_stop_recording(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun ffi_uniffi_stream_core_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun ffi_uniffi_stream_core_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -878,7 +894,11 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_uniffi_stream_core_checksum_func_consume_keyframe_request(
     ): Short
+    fun uniffi_uniffi_stream_core_checksum_func_get_recording_stats(
+    ): Short
     fun uniffi_uniffi_stream_core_checksum_func_get_stream_stats(
+    ): Short
+    fun uniffi_uniffi_stream_core_checksum_func_is_recording(
     ): Short
     fun uniffi_uniffi_stream_core_checksum_func_push_encoded_audio_packet(
     ): Short
@@ -890,7 +910,11 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_uniffi_stream_core_checksum_func_start_dual_stream(
     ): Short
+    fun uniffi_uniffi_stream_core_checksum_func_start_recording(
+    ): Short
     fun uniffi_uniffi_stream_core_checksum_func_stop_dual_stream(
+    ): Short
+    fun uniffi_uniffi_stream_core_checksum_func_stop_recording(
     ): Short
     fun ffi_uniffi_stream_core_uniffi_contract_version(
     ): Int
@@ -915,7 +939,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_uniffi_stream_core_checksum_func_consume_keyframe_request() != 31737.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_uniffi_stream_core_checksum_func_get_recording_stats() != 39889.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_uniffi_stream_core_checksum_func_get_stream_stats() != 56269.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_uniffi_stream_core_checksum_func_is_recording() != 48709.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_uniffi_stream_core_checksum_func_push_encoded_audio_packet() != 45826.toShort()) {
@@ -933,7 +963,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_uniffi_stream_core_checksum_func_start_dual_stream() != 9209.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_uniffi_stream_core_checksum_func_start_recording() != 57352.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_uniffi_stream_core_checksum_func_stop_dual_stream() != 26392.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_uniffi_stream_core_checksum_func_stop_recording() != 42473.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1360,6 +1396,54 @@ public object FfiConverterTypeNormalizedRect: FfiConverterRustBuffer<NormalizedR
 
 
 
+data class RecordingStats (
+    var `isRecording`: kotlin.Boolean, 
+    var `durationMs`: kotlin.ULong, 
+    var `bytesWritten`: kotlin.ULong, 
+    var `videoFrames`: kotlin.ULong, 
+    var `audioFrames`: kotlin.ULong, 
+    var `error`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRecordingStats: FfiConverterRustBuffer<RecordingStats> {
+    override fun read(buf: ByteBuffer): RecordingStats {
+        return RecordingStats(
+            FfiConverterBoolean.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RecordingStats) = (
+            FfiConverterBoolean.allocationSize(value.`isRecording`) +
+            FfiConverterULong.allocationSize(value.`durationMs`) +
+            FfiConverterULong.allocationSize(value.`bytesWritten`) +
+            FfiConverterULong.allocationSize(value.`videoFrames`) +
+            FfiConverterULong.allocationSize(value.`audioFrames`) +
+            FfiConverterString.allocationSize(value.`error`)
+    )
+
+    override fun write(value: RecordingStats, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`isRecording`, buf)
+            FfiConverterULong.write(value.`durationMs`, buf)
+            FfiConverterULong.write(value.`bytesWritten`, buf)
+            FfiConverterULong.write(value.`videoFrames`, buf)
+            FfiConverterULong.write(value.`audioFrames`, buf)
+            FfiConverterString.write(value.`error`, buf)
+    }
+}
+
+
+
 data class StreamConfig (
     var `youtubeRtmpUrl`: kotlin.String, 
     var `youtubeStreamKey`: kotlin.String, 
@@ -1537,6 +1621,12 @@ sealed class StreamException(message: String): kotlin.Exception(message) {
         
         class AlreadyStreaming(message: String) : StreamException(message)
         
+        class AlreadyRecording(message: String) : StreamException(message)
+        
+        class NotRecording(message: String) : StreamException(message)
+        
+        class RecordingFailed(message: String) : StreamException(message)
+        
 
     companion object ErrorHandler : UniffiRustCallStatusErrorHandler<StreamException> {
         override fun lift(error_buf: RustBuffer.ByValue): StreamException = FfiConverterTypeStreamError.lift(error_buf)
@@ -1554,6 +1644,9 @@ public object FfiConverterTypeStreamError : FfiConverterRustBuffer<StreamExcepti
             2 -> StreamException.InvalidConfig(FfiConverterString.read(buf))
             3 -> StreamException.ConnectionFailed(FfiConverterString.read(buf))
             4 -> StreamException.AlreadyStreaming(FfiConverterString.read(buf))
+            5 -> StreamException.AlreadyRecording(FfiConverterString.read(buf))
+            6 -> StreamException.NotRecording(FfiConverterString.read(buf))
+            7 -> StreamException.RecordingFailed(FfiConverterString.read(buf))
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
         
@@ -1579,6 +1672,18 @@ public object FfiConverterTypeStreamError : FfiConverterRustBuffer<StreamExcepti
             }
             is StreamException.AlreadyStreaming -> {
                 buf.putInt(4)
+                Unit
+            }
+            is StreamException.AlreadyRecording -> {
+                buf.putInt(5)
+                Unit
+            }
+            is StreamException.NotRecording -> {
+                buf.putInt(6)
+                Unit
+            }
+            is StreamException.RecordingFailed -> {
+                buf.putInt(7)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -1660,10 +1765,28 @@ public object FfiConverterSequenceTypeLayerQuad: FfiConverterRustBuffer<List<Lay
     )
     }
     
+ fun `getRecordingStats`(): RecordingStats {
+            return FfiConverterTypeRecordingStats.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_uniffi_stream_core_fn_func_get_recording_stats(
+        _status)
+}
+    )
+    }
+    
  fun `getStreamStats`(): DualStreamStats {
             return FfiConverterTypeDualStreamStats.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_uniffi_stream_core_fn_func_get_stream_stats(
+        _status)
+}
+    )
+    }
+    
+ fun `isRecording`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_uniffi_stream_core_fn_func_is_recording(
         _status)
 }
     )
@@ -1710,6 +1833,15 @@ public object FfiConverterSequenceTypeLayerQuad: FfiConverterRustBuffer<List<Lay
 }
     
     
+
+    @Throws(StreamException::class) fun `startRecording`(`fd`: kotlin.Int, `width`: kotlin.UInt, `height`: kotlin.UInt, `fps`: kotlin.UInt, `audioSampleRate`: kotlin.UInt)
+        = 
+    uniffiRustCallWithError(StreamException) { _status ->
+    UniffiLib.INSTANCE.uniffi_uniffi_stream_core_fn_func_start_recording(
+        FfiConverterInt.lower(`fd`),FfiConverterUInt.lower(`width`),FfiConverterUInt.lower(`height`),FfiConverterUInt.lower(`fps`),FfiConverterUInt.lower(`audioSampleRate`),_status)
+}
+    
+    
  fun `stopDualStream`()
         = 
     uniffiRustCall() { _status ->
@@ -1717,6 +1849,16 @@ public object FfiConverterSequenceTypeLayerQuad: FfiConverterRustBuffer<List<Lay
         _status)
 }
     
+    
+
+    @Throws(StreamException::class) fun `stopRecording`(): RecordingStats {
+            return FfiConverterTypeRecordingStats.lift(
+    uniffiRustCallWithError(StreamException) { _status ->
+    UniffiLib.INSTANCE.uniffi_uniffi_stream_core_fn_func_stop_recording(
+        _status)
+}
+    )
+    }
     
 
 
