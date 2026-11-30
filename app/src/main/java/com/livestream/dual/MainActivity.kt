@@ -477,6 +477,20 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         checkPermissions()
         refreshChatState()
+        checkSavedBroadcastFinished()
+    }
+
+    private fun checkSavedBroadcastFinished() {
+        val broadcast = savedBroadcast ?: return
+        if (!YouTubeAuth.isSignedIn(this)) return
+        lifecycleScope.launch {
+            val finished = YouTubeLiveManager.isBroadcastFinished(this@MainActivity, broadcast.id)
+            if (finished == true && savedBroadcast?.id == broadcast.id) {
+                Log.i("MainActivity", "Saved livestream ${broadcast.id} (${broadcast.title}) is finished — clearing")
+                YouTubeLiveManager.clearBroadcast(this@MainActivity)
+                savedBroadcast = null
+            }
+        }
     }
 
     private fun checkPermissions() {
@@ -1327,7 +1341,7 @@ fun LiveStreamScreen(
                                 }
                             } else {
                                 Text(
-                                    text = "No livestream set up yet. Set the title, description and thumbnail first — Go live needs a livestream.",
+                                    text = "No livestream selected. Select a scheduled stream or create a new one — Go live needs a livestream.",
                                     fontSize = 13.sp,
                                     color = TextSecondary
                                 )
@@ -1341,7 +1355,7 @@ fun LiveStreamScreen(
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("Set up livestream", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Select or create a livestream", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                             Spacer(Modifier.height(16.dp))

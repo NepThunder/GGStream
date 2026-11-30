@@ -82,6 +82,37 @@ object YouTubeLiveManager {
             .apply()
     }
 
+    /**
+     * Checks whether a saved livestream is finished on YouTube
+     * (lifeCycleStatus "complete" or "revoked", or the broadcast no
+     * longer exists). Returns null when the check could not be done
+     * (no token, network error) — the caller keeps the saved copy.
+     */
+    suspend fun isBroadcastFinished(context: Context, broadcastId: String): Boolean? =
+        withContext(Dispatchers.IO) {
+            val token = when (val r = YouTubeAuth.accessToken(context)) {
+                is YouTubeAuth.TokenResult.Ok -> r.token
+                is YouTubeAuth.TokenResult.Error -> return@withContext null
+            }
+            try {
+                val item = YouTubeChatApi.service.listLiveBroadcasts(
+                    id = broadcastId,
+                    mine = null,
+                    broadcastStatus = null,
+                    auth = "Bearer $token"
+                ).items.firstOrNull()
+                if (item == null) return@withContext true
+                when (item.status?.lifeCycleStatus) {
+                    "complete", "revoked" -> true
+                    else -> false
+                }
+            } catch (e: HttpException) {
+                if (e.code() == 404) true else null
+            } catch (_: Exception) {
+                null
+            }
+        }
+
     private fun saveBroadcast(context: Context, broadcast: SavedBroadcast) {
         SecurePrefs.prefs(context).edit()
             .putString(KEY_BROADCAST_ID, broadcast.id)
