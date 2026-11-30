@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -25,12 +26,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -584,157 +587,213 @@ private fun StreamField(
 }
 
 @Composable
-private fun ChatCard(
+private fun YouTubeAccountCard(
     ytSignedIn: Boolean,
     ytChannel: ChatManager.ChannelInfo?,
-    overlayGranted: Boolean,
-    chatEnabled: Boolean,
     chatError: String?,
     onConnectYouTube: () -> Unit,
     onDisconnectYouTube: () -> Unit,
-    onSwitchChannel: () -> Unit,
-    onAllowOverlay: () -> Unit,
-    onToggleChat: (Boolean) -> Unit
+    onSwitchChannel: () -> Unit
 ) {
-    Surface(
-        color = CardBg,
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Text(
-                text = "YouTube Chat",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = TextPrimary
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Live chat floats over your game while streaming — read and reply without leaving the game.",
-                fontSize = 13.sp,
-                color = TextSecondary
-            )
-            Spacer(Modifier.height(14.dp))
-            if (!ytSignedIn) {
-                Button(
-                    onClick = onConnectYouTube,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentRed,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Connect YouTube", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (ytChannel != null) {
-                        if (ytChannel.avatarUrl != null) {
-                            AsyncImage(
-                                model = ytChannel.avatarUrl,
-                                contentDescription = "Channel avatar",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
+    Column {
+        if (!ytSignedIn) {
+            Button(
+                onClick = onConnectYouTube,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AccentRed,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Connect YouTube", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (ytChannel != null) {
+                    if (ytChannel.avatarUrl != null) {
+                        AsyncImage(
+                            model = ytChannel.avatarUrl,
+                            contentDescription = "Channel avatar",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                        )
+                    } else {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(AccentRed, CircleShape)
+                        ) {
+                            Text(
+                                text = ytChannel.title.firstOrNull()?.toString() ?: "?",
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
                             )
-                        } else {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .background(AccentRed, CircleShape)
-                            ) {
-                                Text(
-                                    text = ytChannel.title.firstOrNull()?.toString() ?: "?",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
                         }
-                        Spacer(Modifier.width(12.dp))
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Spacer(Modifier.width(12.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = ytChannel?.title ?: "Connected",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (ytChannel?.handle != null) {
                         Text(
-                            text = ytChannel?.title ?: "Connected",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary,
+                            text = ytChannel.handle,
+                            fontSize = 13.sp,
+                            color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (ytChannel?.handle != null) {
-                            Text(
-                                text = ytChannel.handle,
-                                fontSize = 13.sp,
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        TextButton(onClick = onSwitchChannel) {
-                            Text(
-                                text = "Switch channel",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AccentRed
-                            )
-                        }
-                        TextButton(onClick = onDisconnectYouTube) {
-                            Text(
-                                text = "Disconnect",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AccentRed
-                            )
-                        }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = onSwitchChannel) {
+                        Text(
+                            text = "Switch channel",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AccentRed
+                        )
+                    }
+                    TextButton(onClick = onDisconnectYouTube) {
+                        Text(
+                            text = "Disconnect",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AccentRed
+                        )
                     }
                 }
             }
+        }
+        if (chatError != null) {
             Spacer(Modifier.height(12.dp))
-            if (chatError != null) {
-                Text(
-                    text = chatError,
-                    fontSize = 13.sp,
-                    color = if (chatError.startsWith("Checking")) TextSecondary else AccentRed
-                )
-                Spacer(Modifier.height(12.dp))
+            Text(
+                text = chatError,
+                fontSize = 13.sp,
+                color = if (chatError.startsWith("Checking")) TextSecondary else AccentRed
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveChatCard(
+    overlayGranted: Boolean,
+    chatEnabled: Boolean,
+    onAllowOverlay: () -> Unit,
+    onToggleChat: (Boolean) -> Unit
+) {
+    Column {
+        Text(
+            text = "Live Chat",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = TextPrimary
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Live chat floats over your game while streaming — read and reply without leaving the game.",
+            fontSize = 13.sp,
+            color = TextSecondary
+        )
+        Spacer(Modifier.height(14.dp))
+        if (!overlayGranted) {
+            Button(
+                onClick = onAllowOverlay,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = FieldBg,
+                    contentColor = TextPrimary
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Allow floating chat over other apps", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
-            if (!overlayGranted) {
-                Button(
-                    onClick = onAllowOverlay,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = FieldBg,
-                        contentColor = TextPrimary
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Allow floating chat over other apps", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Android needs this permission for the chat window to appear over your game.",
+                fontSize = 12.sp,
+                color = TextSecondary
+            )
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "Android needs this permission for the chat window to appear over your game.",
-                    fontSize = 12.sp,
-                    color = TextSecondary
+                    text = "Floating chat while live",
+                    fontSize = 14.sp,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f)
                 )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                SlidingOnOffToggle(
+                    checked = chatEnabled,
+                    onCheckedChange = onToggleChat
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlidingOnOffToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .width(110.dp)
+            .background(FieldBg, RoundedCornerShape(12.dp))
+            .padding(4.dp)
+            .clickable { onCheckedChange(!checked) }
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+        ) {
+            val half = maxWidth / 2
+            val offset by animateDpAsState(
+                targetValue = if (checked) 0.dp else half,
+                animationSpec = tween(250),
+                label = "toggleSlide"
+            )
+            Box(
+                modifier = Modifier
+                    .offset(x = offset)
+                    .width(half)
+                    .fillMaxHeight()
+                    .background(AccentRed, RoundedCornerShape(9.dp))
+            )
+            Row(Modifier.fillMaxSize()) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(
-                        text = "Floating chat while live",
+                        text = "On",
                         fontSize = 14.sp,
-                        color = TextPrimary,
-                        modifier = Modifier.weight(1f)
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (checked) Color.White else TextSecondary
                     )
-                    SourceOption(
-                        label = if (chatEnabled) "On" else "Off",
-                        selected = chatEnabled,
-                        onClick = { onToggleChat(!chatEnabled) },
-                        modifier = Modifier.width(72.dp)
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Off",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (checked) TextSecondary else Color.White
                     )
                 }
             }
@@ -1177,15 +1236,18 @@ fun LiveStreamScreen(
                                 }
                             }
                             Spacer(Modifier.height(16.dp))
-                            ChatCard(
+                            YouTubeAccountCard(
                                 ytSignedIn = ytSignedIn,
                                 ytChannel = ytChannel,
-                                overlayGranted = overlayGranted,
-                                chatEnabled = chatEnabled,
                                 chatError = chatError,
                                 onConnectYouTube = onConnectYouTube,
                                 onDisconnectYouTube = onDisconnectYouTube,
-                                onSwitchChannel = onSwitchChannel,
+                                onSwitchChannel = onSwitchChannel
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            LiveChatCard(
+                                overlayGranted = overlayGranted,
+                                chatEnabled = chatEnabled,
                                 onAllowOverlay = onAllowOverlay,
                                 onToggleChat = onToggleChat
                             )
@@ -1248,21 +1310,6 @@ fun LiveStreamScreen(
                     }
                 }
             }
-        }
-
-        if (live && streamMode == StreamService.STREAM_MODE_YOUTUBE) {
-            ChatCard(
-                ytSignedIn = ytSignedIn,
-                ytChannel = ytChannel,
-                overlayGranted = overlayGranted,
-                chatEnabled = chatEnabled,
-                chatError = chatError,
-                onConnectYouTube = onConnectYouTube,
-                onDisconnectYouTube = onDisconnectYouTube,
-                onSwitchChannel = onSwitchChannel,
-                onAllowOverlay = onAllowOverlay,
-                onToggleChat = onToggleChat
-            )
         }
 
         if (live) {
