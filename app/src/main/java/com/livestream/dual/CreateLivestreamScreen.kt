@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -199,15 +200,17 @@ fun CreateLivestreamScreen(
                             color = TextPrimary,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(
-                            onClick = { submit(createNew = true) },
-                            enabled = !creating
+                        // Same segmented look as the YouTube/RTMP toggle:
+                        // CardBg container with a red selected option.
+                        Box(
+                            modifier = Modifier
+                                .background(CardBg, RoundedCornerShape(14.dp))
+                                .padding(4.dp)
                         ) {
-                            Text(
-                                text = if (creating) "Creating…" else "Create new",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AccentRed
+                            SourceOption(
+                                label = if (creating) "Creating…" else "Create new",
+                                selected = true,
+                                onClick = { submit(createNew = true) }
                             )
                         }
                     }
