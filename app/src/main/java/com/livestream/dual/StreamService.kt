@@ -78,6 +78,8 @@ class StreamService : Service() {
         const val SOURCE_CAMERA = "camera"
         const val QUALITY_720P60 = "720p60"
         const val QUALITY_1080P30 = "1080p30"
+        const val STREAM_MODE_YOUTUBE = "youtube"
+        const val STREAM_MODE_RTMP = "rtmp"
 
         private data class Quality(val width: Int, val height: Int, val fps: Int, val bitrateKbps: Int, val label: String)
 

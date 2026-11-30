@@ -8,8 +8,11 @@ import retrofit2.http.Field
 import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.Multipart
 import retrofit2.http.POST
+import retrofit2.http.Part
 import retrofit2.http.Query
+import okhttp3.MultipartBody
 
 data class BroadcastSnippet(
     @SerializedName("title") val title: String? = null,
@@ -17,17 +20,89 @@ data class BroadcastSnippet(
 )
 
 data class BroadcastStatus(
-    @SerializedName("lifeCycleStatus") val lifeCycleStatus: String? = null
+    @SerializedName("lifeCycleStatus") val lifeCycleStatus: String? = null,
+    @SerializedName("privacyStatus") val privacyStatus: String? = null
+)
+
+data class BroadcastContentDetails(
+    @SerializedName("boundStreamId") val boundStreamId: String? = null
 )
 
 data class BroadcastItem(
     @SerializedName("id") val id: String? = null,
     @SerializedName("snippet") val snippet: BroadcastSnippet? = null,
-    @SerializedName("status") val status: BroadcastStatus? = null
+    @SerializedName("status") val status: BroadcastStatus? = null,
+    @SerializedName("contentDetails") val contentDetails: BroadcastContentDetails? = null
 )
 
 data class LiveBroadcastsResponse(
     @SerializedName("items") val items: List<BroadcastItem> = emptyList()
+)
+
+data class BroadcastSnippetCreate(
+    @SerializedName("title") val title: String,
+    @SerializedName("description") val description: String? = null
+)
+
+data class BroadcastStatusCreate(
+    @SerializedName("privacyStatus") val privacyStatus: String
+)
+
+data class BroadcastContentDetailsCreate(
+    @SerializedName("enableAutoStart") val enableAutoStart: Boolean = true,
+    @SerializedName("enableAutoStop") val enableAutoStop: Boolean = true
+)
+
+data class LiveBroadcastCreateRequest(
+    @SerializedName("snippet") val snippet: BroadcastSnippetCreate,
+    @SerializedName("status") val status: BroadcastStatusCreate,
+    @SerializedName("contentDetails") val contentDetails: BroadcastContentDetailsCreate =
+        BroadcastContentDetailsCreate()
+)
+
+data class StreamSnippetCreate(
+    @SerializedName("title") val title: String
+)
+
+data class StreamCdnCreate(
+    @SerializedName("frameRate") val frameRate: String = "60fps",
+    @SerializedName("resolution") val resolution: String = "720p",
+    @SerializedName("ingestionType") val ingestionType: String = "rtmp"
+)
+
+data class StreamContentDetailsCreate(
+    @SerializedName("isReusable") val isReusable: Boolean = true
+)
+
+data class LiveStreamCreateRequest(
+    @SerializedName("snippet") val snippet: StreamSnippetCreate,
+    @SerializedName("cdn") val cdn: StreamCdnCreate,
+    @SerializedName("contentDetails") val contentDetails: StreamContentDetailsCreate =
+        StreamContentDetailsCreate()
+)
+
+data class IngestionInfo(
+    @SerializedName("ingestionAddress") val ingestionAddress: String? = null,
+    @SerializedName("streamName") val streamName: String? = null
+)
+
+data class StreamCdn(
+    @SerializedName("ingestionInfo") val ingestionInfo: IngestionInfo? = null
+)
+
+data class LiveStreamItem(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("cdn") val cdn: StreamCdn? = null
+)
+
+data class ThumbnailSetResponse(
+    @SerializedName("items") val items: List<ThumbnailSetItem> = emptyList()
+)
+
+data class ThumbnailSetItem(
+    @SerializedName("default") val default: ChannelThumbnail? = null,
+    @SerializedName("medium") val medium: ChannelThumbnail? = null,
+    @SerializedName("high") val high: ChannelThumbnail? = null
 )
 
 data class TextMessageDetails(
@@ -165,6 +240,36 @@ interface YouTubeChatService {
         @Header("Authorization") auth: String,
         @Body body: SendMessageRequest
     ): ChatMessageItem
+
+    @POST("youtube/v3/liveBroadcasts")
+    suspend fun insertLiveBroadcast(
+        @Query("part") part: String = "snippet,status,contentDetails",
+        @Header("Authorization") auth: String,
+        @Body body: LiveBroadcastCreateRequest
+    ): BroadcastItem
+
+    @POST("youtube/v3/liveStreams")
+    suspend fun insertLiveStream(
+        @Query("part") part: String = "snippet,cdn,contentDetails",
+        @Header("Authorization") auth: String,
+        @Body body: LiveStreamCreateRequest
+    ): LiveStreamItem
+
+    @POST("youtube/v3/liveBroadcasts/bind")
+    suspend fun bindLiveBroadcast(
+        @Query("id") broadcastId: String,
+        @Query("streamId") streamId: String,
+        @Query("part") part: String = "id,contentDetails",
+        @Header("Authorization") auth: String
+    ): BroadcastItem
+
+    @Multipart
+    @POST("youtube/v3/thumbnails/set")
+    suspend fun setThumbnail(
+        @Query("videoId") videoId: String,
+        @Part media: MultipartBody.Part,
+        @Header("Authorization") auth: String
+    ): ThumbnailSetResponse
 }
 
 object YouTubeChatApi {

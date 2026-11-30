@@ -45,7 +45,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -73,24 +72,6 @@ import androidx.lifecycle.lifecycleScope
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 
-private val Bg = Color(0xFF0E0E0E)
-private val CardBg = Color(0xFF1A1A1A)
-private val FieldBg = Color(0xFF202020)
-private val Border = Color(0x1FFFFFFF)
-private val TextPrimary = Color(0xFFF5F5F5)
-private val TextSecondary = Color(0xFF9A9A9A)
-private val AccentRed = Color(0xFFFF3B30)
-private val AccentRedDark = Color(0xFFD92D20)
-
-private val AppColors = darkColorScheme(
-    background = Bg,
-    surface = CardBg,
-    onBackground = TextPrimary,
-    onSurface = TextPrimary,
-    primary = AccentRed,
-    onPrimary = Color.White
-)
-
 class MainActivity : ComponentActivity() {
     private var permissionsGranted by mutableStateOf(false)
     private var ytSignedIn by mutableStateOf(false)
@@ -98,6 +79,10 @@ class MainActivity : ComponentActivity() {
     private var overlayGranted by mutableStateOf(false)
     private var chatEnabled by mutableStateOf(true)
     private var chatError by mutableStateOf<String?>(null)
+    private var streamMode by mutableStateOf(StreamService.STREAM_MODE_RTMP)
+    private var savedBroadcast by mutableStateOf<SavedBroadcast?>(null)
+    private var showLivestreamSetup by mutableStateOf(false)
+    private var goLiveError by mutableStateOf<String?>(null)
     private var pendingYoutubeUrl = ""
     private var pendingYoutubeKey = ""
     private var pendingQuality = StreamService.QUALITY_720P60
@@ -110,6 +95,20 @@ class MainActivity : ComponentActivity() {
         prefs.getString("quality", StreamService.QUALITY_720P60) ?: StreamService.QUALITY_720P60
     private fun savedBitrateKbps(): Int = prefs.getInt("bitrate_kbps", 0)
     private fun savedChatEnabled(): Boolean = prefs.getBoolean("chat_overlay_enabled", true)
+    private fun savedStreamMode(): String {
+        val stored = prefs.getString("stream_mode", null)
+        if (stored != null) return stored
+        return when {
+            YouTubeLiveManager.getSavedBroadcast(this) != null -> StreamService.STREAM_MODE_YOUTUBE
+            savedStreamKey().isNotBlank() -> StreamService.STREAM_MODE_RTMP
+            YouTubeAuth.isSignedIn(this) -> StreamService.STREAM_MODE_YOUTUBE
+            else -> StreamService.STREAM_MODE_RTMP
+        }
+    }
+
+    private fun saveStreamMode(mode: String) {
+        prefs.edit().putString("stream_mode", mode).apply()
+    }
 
     private fun defaultBitrateKbps(quality: String): Int =
         if (quality == StreamService.QUALITY_1080P30) 10000 else 8000
@@ -242,6 +241,8 @@ class MainActivity : ComponentActivity() {
         checkPermissions()
         requestPermissionsIfNeeded()
         refreshChatState()
+        streamMode = savedStreamMode()
+        savedBroadcast = YouTubeLiveManager.getSavedBroadcast(this)
         handleOAuthRedirect(intent)
         if (YouTubeAuth.isSignedIn(this) && ChatManager.channel.value == null) {
             verifyChatAccess()
@@ -256,60 +257,122 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(channel) {
                         ytChannel = channel
                     }
-                    LiveStreamScreen(
-                        permissionsGranted = permissionsGranted,
-                        initialYoutubeKey = savedStreamKey(),
-                        initialQuality = savedQuality(),
-                        initialBitrateKbps = savedBitrateKbps(),
-                        ytSignedIn = ytSignedIn,
-                        ytChannel = ytChannel,
-                        overlayGranted = overlayGranted,
-                        chatEnabled = chatEnabled,
-                        chatError = chatError,
-                        onConnectYouTube = { launchWebAuth() },
-                        onDisconnectYouTube = {
-                            YouTubeAuth.signOut(this)
-                            ChatManager.clearChannel()
-                            chatError = null
-                            ytChannel = null
-                            refreshChatState()
-                        },
-                        onSwitchChannel = { launchWebAuth() },
-                        onAllowOverlay = { openOverlaySettings() },
-                        onToggleChat = { enabled ->
-                            chatEnabled = enabled
-                            saveChatEnabled(enabled)
-                        },
-                        onRequestPermissions = { requestPermissionsIfNeeded() },
-                        onStart = { youtubeUrl, youtubeKey, source, quality, bitrateKbps ->
-                            saveStreamSettings(youtubeKey, quality, bitrateKbps)
-                            if (source == StreamService.SOURCE_SCREEN) {
-                                pendingYoutubeUrl = youtubeUrl
-                                pendingYoutubeKey = youtubeKey
-                                pendingQuality = quality
-                                pendingBitrateKbps = bitrateKbps
-                                val manager = getSystemService(
-                                    Context.MEDIA_PROJECTION_SERVICE
-                                ) as MediaProjectionManager
-                                screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
-                            } else {
-                                startStreamService(
-                                    youtubeUrl = youtubeUrl,
-                                    youtubeKey = youtubeKey,
-                                    source = StreamService.SOURCE_CAMERA,
-                                    quality = quality,
-                                    bitrateKbps = bitrateKbps
-                                )
+                    if (showLivestreamSetup) {
+                        CreateLivestreamScreen(
+                            savedBroadcast = savedBroadcast,
+                            onBack = { showLivestreamSetup = false },
+                            onSaved = { broadcast ->
+                                savedBroadcast = broadcast
+                                showLivestreamSetup = false
                             }
-                        },
-                        onStop = {
-                            val intent = Intent(this, StreamService::class.java).apply {
-                                action = StreamService.ACTION_STOP
+                        )
+                    } else {
+                        LiveStreamScreen(
+                            permissionsGranted = permissionsGranted,
+                            initialYoutubeKey = savedStreamKey(),
+                            initialQuality = savedQuality(),
+                            initialBitrateKbps = savedBitrateKbps(),
+                            ytSignedIn = ytSignedIn,
+                            ytChannel = ytChannel,
+                            overlayGranted = overlayGranted,
+                            chatEnabled = chatEnabled,
+                            chatError = chatError,
+                            streamMode = streamMode,
+                            savedBroadcast = savedBroadcast,
+                            goLiveError = goLiveError,
+                            onModeChange = { mode ->
+                                streamMode = mode
+                                saveStreamMode(mode)
+                                goLiveError = null
+                            },
+                            onOpenLivestreamSetup = { showLivestreamSetup = true },
+                            onClearBroadcast = {
+                                YouTubeLiveManager.clearBroadcast(this)
+                                savedBroadcast = null
+                            },
+                            onConnectYouTube = { launchWebAuth() },
+                            onDisconnectYouTube = {
+                                YouTubeAuth.signOut(this)
+                                ChatManager.clearChannel()
+                                chatError = null
+                                ytChannel = null
+                                refreshChatState()
+                            },
+                            onSwitchChannel = { launchWebAuth() },
+                            onAllowOverlay = { openOverlaySettings() },
+                            onToggleChat = { enabled ->
+                                chatEnabled = enabled
+                                saveChatEnabled(enabled)
+                            },
+                            onRequestPermissions = { requestPermissionsIfNeeded() },
+                            onStart = { youtubeUrl, youtubeKey, source, quality, bitrateKbps ->
+                                goLiveError = null
+                                saveStreamSettings(youtubeKey, quality, bitrateKbps)
+                                beginGoLive(youtubeUrl, youtubeKey, source, quality, bitrateKbps)
+                            },
+                            onGoLiveYouTube = { source, quality, bitrateKbps ->
+                                goLiveYouTube(source, quality, bitrateKbps)
+                            },
+                            onStop = {
+                                val intent = Intent(this, StreamService::class.java).apply {
+                                    action = StreamService.ACTION_STOP
+                                }
+                                startService(intent)
                             }
-                            startService(intent)
-                        }
-                    )
+                        )
+                    }
                 }
+            }
+        }
+    }
+
+    private fun beginGoLive(
+        youtubeUrl: String,
+        youtubeKey: String,
+        source: String,
+        quality: String,
+        bitrateKbps: Int
+    ) {
+        if (source == StreamService.SOURCE_SCREEN) {
+            pendingYoutubeUrl = youtubeUrl
+            pendingYoutubeKey = youtubeKey
+            pendingQuality = quality
+            pendingBitrateKbps = bitrateKbps
+            val manager = getSystemService(
+                Context.MEDIA_PROJECTION_SERVICE
+            ) as MediaProjectionManager
+            screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+        } else {
+            startStreamService(
+                youtubeUrl = youtubeUrl,
+                youtubeKey = youtubeKey,
+                source = StreamService.SOURCE_CAMERA,
+                quality = quality,
+                bitrateKbps = bitrateKbps
+            )
+        }
+    }
+
+    private fun goLiveYouTube(source: String, quality: String, bitrateKbps: Int) {
+        if (!YouTubeAuth.isSignedIn(this)) {
+            goLiveError = "Connect YouTube first, or switch to RTMP and enter a stream key."
+            return
+        }
+        goLiveError = null
+        lifecycleScope.launch {
+            val result = YouTubeLiveManager.ensureBroadcastForGoLive(this@MainActivity)
+            result.onSuccess { broadcast ->
+                savedBroadcast = broadcast
+                beginGoLive(
+                    youtubeUrl = broadcast.rtmpUrl,
+                    youtubeKey = broadcast.streamKey,
+                    source = source,
+                    quality = quality,
+                    bitrateKbps = bitrateKbps
+                )
+            }
+            result.onFailure { e ->
+                goLiveError = e.message ?: "Could not set up the YouTube livestream."
             }
         }
     }
@@ -405,7 +468,7 @@ private fun StatItem(label: String, value: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun SourceOption(
+fun SourceOption(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -653,6 +716,12 @@ fun LiveStreamScreen(
     overlayGranted: Boolean = false,
     chatEnabled: Boolean = true,
     chatError: String? = null,
+    streamMode: String = StreamService.STREAM_MODE_RTMP,
+    savedBroadcast: SavedBroadcast? = null,
+    goLiveError: String? = null,
+    onModeChange: (String) -> Unit = {},
+    onOpenLivestreamSetup: () -> Unit = {},
+    onClearBroadcast: () -> Unit = {},
     onConnectYouTube: () -> Unit = {},
     onDisconnectYouTube: () -> Unit = {},
     onSwitchChannel: () -> Unit = {},
@@ -660,6 +729,7 @@ fun LiveStreamScreen(
     onToggleChat: (Boolean) -> Unit = {},
     onRequestPermissions: () -> Unit,
     onStart: (String, String, String, String, Int) -> Unit,
+    onGoLiveYouTube: (String, String, Int) -> Unit = { _, _, _ -> },
     onStop: () -> Unit
 ) {
     val state by StreamService.state.collectAsState()
@@ -901,19 +971,144 @@ fun LiveStreamScreen(
             }
         }
 
-        StreamField(
-            value = youtubeUrl,
-            onValueChange = { youtubeUrl = it },
-            label = "YouTube RTMP URL",
-            placeholder = "rtmp://a.rtmp.youtube.com/live2"
-        )
-        StreamField(
-            value = youtubeKey,
-            onValueChange = { youtubeKey = it },
-            label = "Stream key",
-            placeholder = "Paste your YouTube stream key",
-            secret = true
-        )
+        if (!live) {
+            Column {
+                Text(
+                    text = "Stream to",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(CardBg, RoundedCornerShape(14.dp))
+                        .padding(4.dp)
+                ) {
+                    SourceOption(
+                        label = "YouTube",
+                        selected = streamMode == StreamService.STREAM_MODE_YOUTUBE,
+                        onClick = { onModeChange(StreamService.STREAM_MODE_YOUTUBE) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SourceOption(
+                        label = "RTMP",
+                        selected = streamMode == StreamService.STREAM_MODE_RTMP,
+                        onClick = { onModeChange(StreamService.STREAM_MODE_RTMP) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (streamMode == StreamService.STREAM_MODE_YOUTUBE) {
+                        "Connect YouTube and go live — no stream key to copy."
+                    } else {
+                        "Enter an RTMP URL and stream key yourself."
+                    },
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+            }
+        }
+
+        if (!live && streamMode == StreamService.STREAM_MODE_YOUTUBE) {
+            Surface(
+                color = CardBg,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text(
+                        text = "Livestream",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    if (!ytSignedIn) {
+                        Text(
+                            text = "Connect YouTube below to create a livestream. Going live then needs no stream key.",
+                            fontSize = 13.sp,
+                            color = TextSecondary
+                        )
+                    } else if (savedBroadcast != null) {
+                        Text(
+                            text = savedBroadcast.title,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = when (savedBroadcast.privacyStatus) {
+                                YouTubeLiveManager.PRIVACY_PUBLIC -> "Public"
+                                YouTubeLiveManager.PRIVACY_UNLISTED -> "Unlisted"
+                                else -> "Private"
+                            },
+                            fontSize = 13.sp,
+                            color = TextSecondary
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row {
+                            Button(
+                                onClick = onOpenLivestreamSetup,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = FieldBg,
+                                    contentColor = TextPrimary
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Change livestream", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            TextButton(onClick = onClearBroadcast) {
+                                Text(
+                                    text = "Remove",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AccentRed
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "No livestream set up yet. Set the title, description and thumbnail now — or just go live and one is created for you.",
+                            fontSize = 13.sp,
+                            color = TextSecondary
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = onOpenLivestreamSetup,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = FieldBg,
+                                contentColor = TextPrimary
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Set up livestream", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!live && streamMode == StreamService.STREAM_MODE_RTMP) {
+            StreamField(
+                value = youtubeUrl,
+                onValueChange = { youtubeUrl = it },
+                label = "YouTube RTMP URL",
+                placeholder = "rtmp://a.rtmp.youtube.com/live2"
+            )
+            StreamField(
+                value = youtubeKey,
+                onValueChange = { youtubeKey = it },
+                label = "Stream key",
+                placeholder = "Paste your YouTube stream key",
+                secret = true
+            )
+        }
 
         ChatCard(
             ytSignedIn = ytSignedIn,
@@ -961,6 +1156,39 @@ fun LiveStreamScreen(
                 fontSize = 13.sp,
                 color = TextSecondary
             )
+        } else if (streamMode == StreamService.STREAM_MODE_YOUTUBE) {
+            Button(
+                onClick = { onGoLiveYouTube(source, quality, bitrateKbps) },
+                enabled = ytSignedIn,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AccentRed,
+                    contentColor = Color.White,
+                    disabledContainerColor = AccentRedDark.copy(alpha = 0.4f),
+                    disabledContentColor = Color.White.copy(alpha = 0.6f)
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+            ) {
+                Text(
+                    text = if (ytSignedIn) "Go live" else "Connect YouTube to go live",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (goLiveError != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = goLiveError,
+                    fontSize = 13.sp,
+                    color = AccentRed,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(AccentRed.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                )
+            }
         } else {
             Button(
                 onClick = { onStart(youtubeUrl, youtubeKey, source, quality, bitrateKbps) },
