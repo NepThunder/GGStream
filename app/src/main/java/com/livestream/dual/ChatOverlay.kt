@@ -67,11 +67,14 @@ class ChatOverlay(private val context: Context) {
             val keyboardH = screenH - rect.bottom
             var changed = false
             if (keyboardH <= (100 * dm2.density).toInt()) {
-                val newFullH = computeFullHeightPx(screenH, dm2.density)
-                if (newFullH != p2.height) {
+                val newFullH = computeOverlayHeightPx(screenH, dm2.widthPixels, dm2.density)
+                val newRestY = computeRestY(screenH, dm2.widthPixels, dm2.density)
+                if (newFullH != p2.height || newRestY != restY) {
                     fullHeightPx = newFullH
-                    Log.i("ChatOverlay", "$source rotation height ${p2.height} -> $newFullH")
+                    restY = newRestY
+                    Log.i("ChatOverlay", "$source rotation height ${p2.height} -> $newFullH restY $newRestY")
                     p2.height = newFullH
+                    p2.y = newRestY
                     changed = true
                 }
             }
@@ -93,7 +96,7 @@ class ChatOverlay(private val context: Context) {
         val dm = context.resources.displayMetrics
         val screenWidthDp = dm.widthPixels / dm.density
         val widthPx = (minOf(340, (screenWidthDp - 32).toInt()) * dm.density).toInt()
-        val heightPx = computeFullHeightPx(dm.heightPixels, dm.density)
+        val heightPx = computeOverlayHeightPx(dm.heightPixels, dm.widthPixels, dm.density)
         val p = WindowManager.LayoutParams(
             widthPx,
             heightPx,
@@ -106,7 +109,7 @@ class ChatOverlay(private val context: Context) {
         ).apply {
             gravity = Gravity.TOP or Gravity.END
             x = (16 * dm.density).toInt()
-            y = (80 * dm.density).toInt()
+            y = computeRestY(dm.heightPixels, dm.widthPixels, dm.density)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
         params = p
