@@ -67,14 +67,11 @@ class ChatOverlay(private val context: Context) {
             val keyboardH = screenH - rect.bottom
             var changed = false
             if (keyboardH <= (100 * dm2.density).toInt()) {
-                val newFullH = computeOverlayHeightPx(screenH, dm2.widthPixels, dm2.density)
-                val newRestY = computeRestY(screenH, dm2.widthPixels, dm2.density)
-                if (newFullH != p2.height || newRestY != restY) {
+                val newFullH = computeFullHeightPx(screenH, dm2.density)
+                if (newFullH != p2.height) {
                     fullHeightPx = newFullH
-                    restY = newRestY
-                    Log.i("ChatOverlay", "$source rotation height ${p2.height} -> $newFullH restY $newRestY")
+                    Log.i("ChatOverlay", "$source rotation height ${p2.height} -> $newFullH")
                     p2.height = newFullH
-                    p2.y = newRestY
                     changed = true
                 }
             }
@@ -96,7 +93,7 @@ class ChatOverlay(private val context: Context) {
         val dm = context.resources.displayMetrics
         val screenWidthDp = dm.widthPixels / dm.density
         val widthPx = (minOf(340, (screenWidthDp - 32).toInt()) * dm.density).toInt()
-        val heightPx = computeOverlayHeightPx(dm.heightPixels, dm.widthPixels, dm.density)
+        val heightPx = computeFullHeightPx(dm.heightPixels, dm.density)
         val p = WindowManager.LayoutParams(
             widthPx,
             heightPx,
@@ -109,7 +106,7 @@ class ChatOverlay(private val context: Context) {
         ).apply {
             gravity = Gravity.TOP or Gravity.END
             x = (16 * dm.density).toInt()
-            y = computeRestY(dm.heightPixels, dm.widthPixels, dm.density)
+            y = (80 * dm.density).toInt()
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
         params = p
@@ -345,7 +342,6 @@ class ChatOverlay(private val context: Context) {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             inputType = InputType.TYPE_CLASS_TEXT
-            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
             background = roundedBg(Color.argb(255, 32, 32, 32), 10f, density)
             setPadding(dp(density, 10), dp(density, 8), dp(density, 10), dp(density, 8))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)

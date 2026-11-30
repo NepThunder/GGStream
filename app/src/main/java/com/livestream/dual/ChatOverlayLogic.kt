@@ -5,34 +5,6 @@ package com.livestream.dual
 // no WindowManager, no InputMethodManager, no device needed. The numbers in the
 // tests are the real values from the device logs (OnePlus 11R, density 3.5).
 
-/**
- * Overlay height in px for the current orientation. Portrait uses the full
- * height (computeFullHeightPx). Landscape uses a SHORT height — the top ~1/3
- * of the screen — so the input row always sits above the keyboard and the
- * overlay never needs to move, pan, or resize when the user types. This is
- * the fix for the landscape input being hidden behind the keyboard
- * (test-builds 69-70): the pan relied on the visible frame and the input
- * focus, and both proved unreliable in landscape (the frame flickers to
- * "full screen" mid-animation, and the focus is lost when the user taps the
- * keyboard's Done check, which slides the box back down while the keyboard
- * is still open). A short landscape overlay has no such dependency — the
- * input is above the keyboard by construction, always.
- */
-fun computeOverlayHeightPx(screenH: Int, screenW: Int, density: Float): Int {
-    if (screenW > screenH) return (screenH * 0.32f).toInt()
-    return computeFullHeightPx(screenH, density)
-}
-
-/**
- * Rest Y in px for the current orientation. Landscape sits at the very top
- * (y=0) so the short overlay uses the space above the keyboard. Portrait
- * sits at 80dp from the top as before.
- */
-fun computeRestY(screenH: Int, screenW: Int, density: Float): Int {
-    if (screenW > screenH) return 0
-    return (80 * density).toInt()
-}
-
 /** Full overlay height in px, from the screen height and density. */
 fun computeFullHeightPx(screenHeightPx: Int, density: Float): Int {
     val screenHeightDp = screenHeightPx / density
