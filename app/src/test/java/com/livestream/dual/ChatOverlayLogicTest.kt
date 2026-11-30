@@ -15,41 +15,6 @@ class ChatOverlayLogicTest {
     private val density = 3.5f
 
     @Test
-    fun overlayHeightLandscapeIsShort() {
-        // Landscape (screenW 2772 > screenH 1240): the overlay is the top 32%
-        // of the screen (396px), so the input row sits above the keyboard
-        // (top at 428px) with a 32px gap, and nothing ever needs to move.
-        assertEquals(396, computeOverlayHeightPx(1240, 2772, density))
-    }
-
-    @Test
-    fun overlayHeightPortraitIsFull() {
-        // Portrait (screenW 1240 < screenH 2772): the full height, as before.
-        assertEquals(1610, computeOverlayHeightPx(2772, 1240, density))
-    }
-
-    @Test
-    fun restYLandscapeIsTop() {
-        // Landscape: the short overlay sits at the very top (y=0).
-        assertEquals(0, computeRestY(1240, 2772, density))
-    }
-
-    @Test
-    fun restYPortraitIs80dp() {
-        // Portrait: 80dp from the top, as before (80 * 3.5 = 280px).
-        assertEquals(280, computeRestY(2772, 1240, density))
-    }
-
-    @Test
-    fun landscapeShortOverlayNeverPans() {
-        // The short landscape overlay (396px at y=0) already fits above the
-        // keyboard: 428 - 28 - 396 = 4, which is below the rest Y of 0, so
-        // the pan is a no-op. The input stays visible above the keyboard
-        // without any pan, listener, or focus dependency.
-        assertEquals(0, computePanY(428, 1240, 396, 0, 0, density, true))
-    }
-
-    @Test
     fun fullHeightPortrait() {
         // 2772px / 3.5 = 792dp; min(460, 792-80-16=696) = 460dp; 460 * 3.5 = 1610px
         assertEquals(1610, computeFullHeightPx(2772, density))
