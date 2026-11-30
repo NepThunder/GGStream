@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -17,11 +18,15 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.os.StatFs
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -34,22 +39,35 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import uniffi.stream_core.RecordingStats
 import uniffi.stream_core.StreamConfig
 import uniffi.stream_core.StreamException
 import uniffi.stream_core.StreamTarget
 import uniffi.stream_core.consumeKeyframeRequest
+import uniffi.stream_core.getRecordingStats
 import uniffi.stream_core.getStreamStats
 import uniffi.stream_core.pushEncodedAudioPacket
 import uniffi.stream_core.pushEncodedVideoPacket
 import uniffi.stream_core.setAudioSequenceHeader
 import uniffi.stream_core.setVideoSequenceHeader
 import uniffi.stream_core.startDualStream
+import uniffi.stream_core.startRecording
 import uniffi.stream_core.stopDualStream
+import uniffi.stream_core.stopRecording
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 data class StreamUiState(
     val isStreaming: Boolean = false,
+    val isRecording: Boolean = false,
+    val recordingStartedAtMs: Long = 0,
+    val recordingFileName: String? = null,
+    val recordingBytes: Long = 0,
+    val recordingDurationMs: Long = 0,
+    val recordingSaved: String? = null,
     val error: String? = null,
     val source: String = StreamService.SOURCE_SCREEN,
     val quality: String = StreamService.QUALITY_720P60,
@@ -65,6 +83,7 @@ data class StreamUiState(
 class StreamService : Service() {
     companion object {
         const val ACTION_START = "com.livestream.dual.ACTION_START"
+        const val ACTION_RECORD = "com.livestream.dual.ACTION_RECORD"
         const val ACTION_STOP = "com.livestream.dual.ACTION_STOP"
         const val ACTION_SHOW_CHAT = "com.livestream.dual.ACTION_SHOW_CHAT"
         const val ACTION_SET_CHAT_ENABLED = "com.livestream.dual.ACTION_SET_CHAT_ENABLED"
@@ -99,6 +118,7 @@ class StreamService : Service() {
 
         private const val CHANNEL_ID = "live_stream"
         private const val NOTIFICATION_ID = 1
+        private const val MIN_FREE_SPACE_BYTES = 500L * 1024 * 1024
 
         private val _state = MutableStateFlow(StreamUiState())
         val state: StateFlow<StreamUiState> = _state.asStateFlow()
@@ -129,6 +149,12 @@ class StreamService : Service() {
     private var audioPtsBaseUs: Long = -1L
     private var statsJob: Job? = null
     private var keyframeJob: Job? = null
+    private var recordingStatsJob: Job? = null
+    private var recording = false
+    private var recordingUri: Uri? = null
+    private var recordingPfd: ParcelFileDescriptor? = null
+    private var recordingFileName: String? = null
+    private var recordingStartedAtMs: Long = 0
     private var chatOverlay: ChatOverlay? = null
     private var chatAvailable = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -188,14 +214,16 @@ class StreamService : Service() {
                 }
                 return START_STICKY
             }
-            ACTION_START -> {
+            ACTION_START, ACTION_RECORD -> {
                 if (running.get()) return START_STICKY
+                val recordOnly = intent.action == ACTION_RECORD
                 val youtubeUrl = intent.getStringExtra(EXTRA_YOUTUBE_URL).orEmpty()
                 val youtubeKey = intent.getStringExtra(EXTRA_YOUTUBE_KEY).orEmpty()
                 source = intent.getStringExtra(EXTRA_SOURCE) ?: SOURCE_SCREEN
                 val quality = intent.getStringExtra(EXTRA_QUALITY) ?: QUALITY_720P60
                 val bitrateKbps = intent.getIntExtra(EXTRA_BITRATE, 0)
                 audioSource = intent.getStringExtra(EXTRA_AUDIO_SOURCE) ?: AUDIO_MIC
+                val actionLabel = if (recordOnly) "recording" else "live stream"
                 val fgsType = if (source == SOURCE_SCREEN) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -216,7 +244,19 @@ class StreamService : Service() {
                     updateState {
                         it.copy(
                             isStreaming = false,
+                            isRecording = false,
                             error = "Screen capture permission was not granted."
+                        )
+                    }
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                if (recordOnly && !hasEnoughFreeSpace()) {
+                    updateState {
+                        it.copy(
+                            isStreaming = false,
+                            isRecording = false,
+                            error = "Not enough free storage to record — free at least 500 MB and try again."
                         )
                     }
                     stopSelf()
@@ -225,14 +265,15 @@ class StreamService : Service() {
                 try {
                     startForeground(
                         NOTIFICATION_ID,
-                        buildNotification("Starting live stream…"),
+                        buildNotification(if (recordOnly) "Starting recording…" else "Starting live stream…"),
                         fgsType
                     )
                 } catch (e: SecurityException) {
                     updateState {
                         it.copy(
                             isStreaming = false,
-                            error = "Could not start live stream: ${e.message}. " +
+                            isRecording = false,
+                            error = "Could not start $actionLabel: ${e.message}. " +
                                 "Allow the camera and microphone permissions, then try again."
                         )
                     }
@@ -240,7 +281,7 @@ class StreamService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 } catch (e: Exception) {
-                    updateState { it.copy(isStreaming = false, error = e.message ?: e.toString()) }
+                    updateState { it.copy(isStreaming = false, isRecording = false, error = e.message ?: e.toString()) }
                     Log.e("StreamService", "startForeground failed", e)
                     stopSelf()
                     return START_NOT_STICKY
@@ -271,6 +312,7 @@ class StreamService : Service() {
                         updateState {
                             it.copy(
                                 isStreaming = false,
+                                isRecording = false,
                                 error = "Could not start screen capture: ${e.message}"
                             )
                         }
@@ -280,11 +322,156 @@ class StreamService : Service() {
                         return START_NOT_STICKY
                     }
                 }
-                scope.launch { startStreaming(youtubeUrl, youtubeKey, quality, bitrateKbps) }
+                scope.launch {
+                    if (recordOnly) startRecordingSession(quality, bitrateKbps)
+                    else startStreaming(youtubeUrl, youtubeKey, quality, bitrateKbps)
+                }
                 return START_STICKY
             }
             else -> return START_NOT_STICKY
         }
+    }
+
+    private fun loadNativeLib(): Boolean {
+        if (libLoaded) return true
+        return try {
+            System.loadLibrary("uniffi_stream_core")
+            libLoaded = true
+            true
+        } catch (e: UnsatisfiedLinkError) {
+            updateState {
+                it.copy(
+                    isStreaming = false,
+                    isRecording = false,
+                    error = "Native streaming library failed to load: ${e.message}"
+                )
+            }
+            Log.e("StreamService", "native load failed", e)
+            false
+        }
+    }
+
+    private fun resolveQuality(qualityName: String, bitrateKbps: Int): Quality {
+        val base = qualityFor(qualityName)
+        return if (bitrateKbps in 2000..20000) base.copy(bitrateKbps = bitrateKbps) else base
+    }
+
+    private fun createEncoders(quality: Quality): Pair<VideoEncoder, AudioEncoder> {
+        videoPtsBaseUs = -1L
+        audioPtsBaseUs = -1L
+        videoFramesPushed.set(0)
+        audioFramesPushed.set(0)
+        streamStartedAtMs = SystemClock.elapsedRealtime()
+        dualStreamReadyAtMs = -1
+        videoFormatAtMs = -1
+        audioFormatAtMs = -1
+        prevYoutubeState = null
+        val youtubeVideo = VideoEncoder(
+            width = quality.width, height = quality.height, fps = quality.fps, bitrateKbps = quality.bitrateKbps,
+            onOutput = { data, ptsUs, isKeyframe ->
+                try {
+                    if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
+                    val relMs = ((ptsUs - videoPtsBaseUs) / 1000).coerceAtLeast(0)
+                    val n = videoFramesPushed.incrementAndGet()
+                    if (n == 1L || n % 300L == 0L || isKeyframe) {
+                        Log.i("StreamService", "video frame #$n rawPtsUs=$ptsUs baseUs=$videoPtsBaseUs relMs=$relMs bytes=${data.size} keyframe=$isKeyframe")
+                    }
+                    watchBlank(data.size, isKeyframe)
+                    pushEncodedVideoPacket(
+                        StreamTarget.YOU_TUBE, data,
+                        relMs.toUInt(), 0, isKeyframe
+                    )
+                } catch (e: Exception) {
+                    Log.e("StreamService", "push video packet failed", e)
+                }
+            },
+            onFormatChanged = { sps, pps ->
+                try {
+                    videoFormatAtMs = SystemClock.elapsedRealtime()
+                    Log.i("StreamService", "video seq header SPS=${sps.size} PPS=${pps.size} at +${videoFormatAtMs - streamStartedAtMs}ms rtmpReady=${dualStreamReadyAtMs >= 0}")
+                    setVideoSequenceHeader(StreamTarget.YOU_TUBE, sps, pps)
+                } catch (e: Exception) {
+                    Log.e("StreamService", "set video seq header failed", e)
+                }
+            }
+        )
+        val audio = AudioEncoder(
+            sampleRate = 44100, bitrateKbps = 160,
+            onOutput = { data, ptsUs ->
+                try {
+                    if (audioPtsBaseUs < 0) audioPtsBaseUs = ptsUs
+                    val relMs = ((ptsUs - audioPtsBaseUs) / 1000).coerceAtLeast(0)
+                    val n = audioFramesPushed.incrementAndGet()
+                    if (n == 1L || n % 1000L == 0L) {
+                        Log.i("StreamService", "audio frame #$n rawPtsUs=$ptsUs baseUs=$audioPtsBaseUs relMs=$relMs bytes=${data.size}")
+                    }
+                    pushEncodedAudioPacket(data, relMs.toUInt())
+                } catch (e: Exception) {
+                    Log.e("StreamService", "push audio packet failed", e)
+                }
+            },
+            onFormatChanged = { asc ->
+                try {
+                    audioFormatAtMs = SystemClock.elapsedRealtime()
+                    Log.i("StreamService", "audio seq header ASC=${asc.size} at +${audioFormatAtMs - streamStartedAtMs}ms rtmpReady=${dualStreamReadyAtMs >= 0}")
+                    setAudioSequenceHeader(asc)
+                } catch (e: Exception) {
+                    Log.e("StreamService", "set audio seq header failed", e)
+                }
+            }
+        )
+        youtubeVideo.configure()
+        audio.configure()
+        return youtubeVideo to audio
+    }
+
+    private fun setupCapture(videoEncoder: VideoEncoder, quality: Quality): Boolean {
+        if (source == SOURCE_SCREEN) {
+            val projection = mediaProjection
+            if (projection == null) {
+                updateState {
+                    it.copy(isStreaming = false, isRecording = false, error = "Screen capture is not available.")
+                }
+                return false
+            }
+            val dpi = resources.displayMetrics.densityDpi
+            try {
+                displayManager.registerDisplayListener(displayListener, mainHandler)
+            } catch (_: Exception) {
+            }
+            virtualDisplay = try {
+                projection.createVirtualDisplay(
+                    "LiveStream",
+                    quality.width, quality.height, dpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    videoEncoder.surface, null, null
+                )
+            } catch (e: Exception) {
+                updateState {
+                    it.copy(
+                        isStreaming = false,
+                        isRecording = false,
+                        error = "Could not capture the screen: ${e.message}"
+                    )
+                }
+                Log.e("StreamService", "createVirtualDisplay failed", e)
+                return false
+            }
+            if (virtualDisplay == null) {
+                updateState {
+                    it.copy(isStreaming = false, isRecording = false, error = "Could not capture the screen.")
+                }
+                return false
+            }
+        } else {
+            val capture = CameraCapture(this)
+            camera = capture
+            capture.start(listOf(videoEncoder.surface)) { message ->
+                updateState { it.copy(error = message) }
+                Log.e("StreamService", "camera: $message")
+            }
+        }
+        return true
     }
 
     private fun startStreaming(
@@ -293,95 +480,17 @@ class StreamService : Service() {
         qualityName: String,
         bitrateKbps: Int = 0
     ) {
-        val base = qualityFor(qualityName)
-        val quality = if (bitrateKbps in 2000..20000) base.copy(bitrateKbps = bitrateKbps) else base
+        val quality = resolveQuality(qualityName, bitrateKbps)
         updateState { it.copy(quality = qualityName) }
         try {
-            if (!libLoaded) {
-                try {
-                    System.loadLibrary("uniffi_stream_core")
-                } catch (e: UnsatisfiedLinkError) {
-                    updateState {
-                        it.copy(
-                            isStreaming = false,
-                            error = "Native streaming library failed to load: ${e.message}"
-                        )
-                    }
-                    Log.e("StreamService", "native load failed", e)
-                    stopStreaming()
-                    stopSelf()
-                    return
-                }
-                libLoaded = true
+            if (!loadNativeLib()) {
+                stopStreaming()
+                stopSelf()
+                return
             }
-            videoPtsBaseUs = -1L
-            audioPtsBaseUs = -1L
-            videoFramesPushed.set(0)
-            audioFramesPushed.set(0)
-            streamStartedAtMs = SystemClock.elapsedRealtime()
-            dualStreamReadyAtMs = -1
-            videoFormatAtMs = -1
-            audioFormatAtMs = -1
-            prevYoutubeState = null
-            val youtubeVideo = VideoEncoder(
-                width = quality.width, height = quality.height, fps = quality.fps, bitrateKbps = quality.bitrateKbps,
-                onOutput = { data, ptsUs, isKeyframe ->
-                    try {
-                        if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
-                        val relMs = ((ptsUs - videoPtsBaseUs) / 1000).coerceAtLeast(0)
-                        val n = videoFramesPushed.incrementAndGet()
-                        if (n == 1L || n % 300L == 0L || isKeyframe) {
-                            Log.i("StreamService", "video frame #$n rawPtsUs=$ptsUs baseUs=$videoPtsBaseUs relMs=$relMs bytes=${data.size} keyframe=$isKeyframe")
-                        }
-                        watchBlank(data.size, isKeyframe)
-                        pushEncodedVideoPacket(
-                            StreamTarget.YOU_TUBE, data,
-                            relMs.toUInt(), 0, isKeyframe
-                        )
-                    } catch (e: Exception) {
-                        Log.e("StreamService", "push video packet failed", e)
-                    }
-                },
-                onFormatChanged = { sps, pps ->
-                    try {
-                        videoFormatAtMs = SystemClock.elapsedRealtime()
-                        Log.i("StreamService", "video seq header SPS=${sps.size} PPS=${pps.size} at +${videoFormatAtMs - streamStartedAtMs}ms rtmpReady=${dualStreamReadyAtMs >= 0}")
-                        setVideoSequenceHeader(StreamTarget.YOU_TUBE, sps, pps)
-                    } catch (e: Exception) {
-                        Log.e("StreamService", "set video seq header failed", e)
-                    }
-                }
-            )
-            val audio = AudioEncoder(
-                sampleRate = 44100, bitrateKbps = 160,
-                onOutput = { data, ptsUs ->
-                    try {
-                        if (audioPtsBaseUs < 0) audioPtsBaseUs = ptsUs
-                        val relMs = ((ptsUs - audioPtsBaseUs) / 1000).coerceAtLeast(0)
-                        val n = audioFramesPushed.incrementAndGet()
-                        if (n == 1L || n % 1000L == 0L) {
-                            Log.i("StreamService", "audio frame #$n rawPtsUs=$ptsUs baseUs=$audioPtsBaseUs relMs=$relMs bytes=${data.size}")
-                        }
-                        pushEncodedAudioPacket(data, relMs.toUInt())
-                    } catch (e: Exception) {
-                        Log.e("StreamService", "push audio packet failed", e)
-                    }
-                },
-                onFormatChanged = { asc ->
-                    try {
-                        audioFormatAtMs = SystemClock.elapsedRealtime()
-                        Log.i("StreamService", "audio seq header ASC=${asc.size} at +${audioFormatAtMs - streamStartedAtMs}ms rtmpReady=${dualStreamReadyAtMs >= 0}")
-                        setAudioSequenceHeader(asc)
-                    } catch (e: Exception) {
-                        Log.e("StreamService", "set audio seq header failed", e)
-                    }
-                }
-            )
-            youtubeVideo.configure()
-            audio.configure()
+            val (youtubeVideo, audio) = createEncoders(quality)
             youtubeEncoder = youtubeVideo
             audioEncoder = audio
-
             youtubeVideo.start()
             audio.start()
 
@@ -407,55 +516,10 @@ class StreamService : Service() {
             val audioFmt = if (audioFormatAtMs < 0) "not yet" else "+${audioFormatAtMs - streamStartedAtMs}ms"
             Log.i("StreamService", "RTMP connected in ${dualStreamReadyAtMs - streamStartedAtMs}ms videoFormatAt=$videoFmt audioFormatAt=$audioFmt")
 
-            if (source == SOURCE_SCREEN) {
-                val projection = mediaProjection
-                if (projection == null) {
-                    updateState {
-                        it.copy(isStreaming = false, error = "Screen capture is not available.")
-                    }
-                    stopStreaming()
-                    stopSelf()
-                    return
-                }
-                val dpi = resources.displayMetrics.densityDpi
-                try {
-                    displayManager.registerDisplayListener(displayListener, mainHandler)
-                } catch (_: Exception) {
-                }
-                virtualDisplay = try {
-                    projection.createVirtualDisplay(
-                        "LiveStream",
-                        quality.width, quality.height, dpi,
-                        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                        youtubeVideo.surface, null, null
-                    )
-                } catch (e: Exception) {
-                    updateState {
-                        it.copy(
-                            isStreaming = false,
-                            error = "Could not capture the screen: ${e.message}"
-                        )
-                    }
-                    Log.e("StreamService", "createVirtualDisplay failed", e)
-                    stopStreaming()
-                    stopSelf()
-                    return
-                }
-                if (virtualDisplay == null) {
-                    updateState {
-                        it.copy(isStreaming = false, error = "Could not capture the screen.")
-                    }
-                    stopStreaming()
-                    stopSelf()
-                    return
-                }
-            } else {
-                val capture = CameraCapture(this)
-                camera = capture
-                capture.start(listOf(youtubeVideo.surface)) { message ->
-                    updateState { it.copy(error = message) }
-                    Log.e("StreamService", "camera: $message")
-                }
+            if (!setupCapture(youtubeVideo, quality)) {
+                stopStreaming()
+                stopSelf()
+                return
             }
 
             startAudioCapture()
@@ -528,6 +592,204 @@ class StreamService : Service() {
             stopStreaming()
             stopSelf()
         }
+    }
+
+    private fun hasEnoughFreeSpace(): Boolean {
+        return try {
+            val dir = getExternalFilesDir(null) ?: return false
+            StatFs(dir.absolutePath).availableBytes >= MIN_FREE_SPACE_BYTES
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun createRecordingFile(): Triple<Uri, ParcelFileDescriptor, String>? {
+        val name = "Recording_" +
+            SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date()) + ".mp4"
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, name)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/LiveStream")
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values
+        ) ?: return null
+        val pfd = try {
+            contentResolver.openFileDescriptor(uri, "w")
+        } catch (_: Exception) {
+            null
+        } ?: run {
+            contentResolver.delete(uri, null, null)
+            return null
+        }
+        return Triple(uri, pfd, name)
+    }
+
+    private fun startRecordingSession(qualityName: String, bitrateKbps: Int = 0) {
+        val quality = resolveQuality(qualityName, bitrateKbps)
+        updateState { it.copy(quality = qualityName) }
+        try {
+            if (!loadNativeLib()) {
+                stopStreaming()
+                stopSelf()
+                return
+            }
+            val (youtubeVideo, audio) = createEncoders(quality)
+            youtubeEncoder = youtubeVideo
+            audioEncoder = audio
+            youtubeVideo.start()
+            audio.start()
+
+            val (uri, pfd, name) = createRecordingFile()
+                ?: throw IllegalStateException("Could not create the recording file.")
+            recordingUri = uri
+            recordingPfd = pfd
+            recordingFileName = name
+            try {
+                startRecording(
+                    pfd.fd,
+                    quality.width.toUInt(),
+                    quality.height.toUInt(),
+                    quality.fps.toUInt(),
+                    44100u
+                )
+            } catch (e: Exception) {
+                try {
+                    pfd.close()
+                } catch (_: Exception) {
+                }
+                recordingPfd = null
+                contentResolver.delete(uri, null, null)
+                recordingUri = null
+                recordingFileName = null
+                throw e
+            }
+            recording = true
+            recordingStartedAtMs = SystemClock.elapsedRealtime()
+
+            if (!setupCapture(youtubeVideo, quality)) {
+                stopStreaming()
+                stopSelf()
+                return
+            }
+
+            startAudioCapture()
+            running.set(true)
+            updateState {
+                it.copy(
+                    isRecording = true,
+                    error = null,
+                    source = source,
+                    recordingStartedAtMs = recordingStartedAtMs,
+                    recordingFileName = name,
+                    recordingBytes = 0,
+                    recordingDurationMs = 0,
+                    recordingSaved = null
+                )
+            }
+            updateNotification("Recording — tap Stop to finish")
+
+            recordingStatsJob = scope.launch {
+                while (isActive && running.get()) {
+                    try {
+                        val stats = getRecordingStats()
+                        if (stats.error.isNotEmpty()) {
+                            updateState { it.copy(error = "Recording failed: ${stats.error}") }
+                            stopStreaming()
+                            stopSelf()
+                            break
+                        }
+                        updateState {
+                            it.copy(
+                                recordingBytes = stats.bytesWritten.toLong(),
+                                recordingDurationMs = stats.durationMs.toLong()
+                            )
+                        }
+                    } catch (_: Exception) {
+                    }
+                    delay(1000)
+                }
+            }
+        } catch (e: StreamException) {
+            updateState { it.copy(isRecording = false, error = e.message ?: e.toString()) }
+            Log.e("StreamService", "record failed", e)
+            stopStreaming()
+            stopSelf()
+        } catch (e: Exception) {
+            updateState { it.copy(isRecording = false, error = e.message ?: e.toString()) }
+            Log.e("StreamService", "record failed", e)
+            stopStreaming()
+            stopSelf()
+        } catch (e: Throwable) {
+            updateState { it.copy(isRecording = false, error = e.message ?: e.toString()) }
+            Log.e("StreamService", "record failed", e)
+            stopStreaming()
+            stopSelf()
+        }
+    }
+
+    private fun finalizeRecording(stats: RecordingStats?) {
+        val uri = recordingUri
+        val name = recordingFileName
+        recordingUri = null
+        recordingFileName = null
+        try {
+            recordingPfd?.close()
+        } catch (_: Exception) {
+        }
+        recordingPfd = null
+        if (uri == null || name == null) {
+            updateState { it.copy(isRecording = false) }
+            return
+        }
+        if (stats != null && stats.videoFrames > 0uL) {
+            try {
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                }
+                contentResolver.update(uri, values, null, null)
+            } catch (e: Exception) {
+                Log.e("StreamService", "finalize recording failed", e)
+            }
+            val partial = if (stats.error.isNotEmpty()) " (partial — ${stats.error})" else ""
+            updateState {
+                it.copy(
+                    isRecording = false,
+                    recordingSaved = "Saved $name · ${formatDuration(stats.durationMs.toLong())} · ${formatBytes(stats.bytesWritten.toLong())}$partial"
+                )
+            }
+        } else {
+            try {
+                contentResolver.delete(uri, null, null)
+            } catch (_: Exception) {
+            }
+            updateState {
+                it.copy(
+                    isRecording = false,
+                    recordingSaved = "Recording too short — nothing was saved."
+                )
+            }
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes < 1024) return "$bytes B"
+        val kb = bytes / 1024.0
+        if (kb < 1024) return "%.1f KB".format(kb)
+        val mb = kb / 1024.0
+        if (mb < 1024) return "%.1f MB".format(mb)
+        val gb = mb / 1024.0
+        return "%.2f GB".format(gb)
+    }
+
+    private fun formatDuration(durationMs: Long): String {
+        val totalSeconds = durationMs / 1000
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
+        else "%d:%02d".format(minutes, seconds)
     }
 
     private fun startAudioCapture() {
@@ -705,8 +967,10 @@ class StreamService : Service() {
         stopChat()
         statsJob?.cancel()
         keyframeJob?.cancel()
+        recordingStatsJob?.cancel()
         statsJob = null
         keyframeJob = null
+        recordingStatsJob = null
         audioRunning = false
         try {
             displayManager.unregisterDisplayListener(displayListener)
@@ -760,11 +1024,21 @@ class StreamService : Service() {
         }
         youtubeEncoder = null
         audioEncoder = null
-        try {
-            stopDualStream()
-        } catch (_: Exception) {
+        if (recording) {
+            recording = false
+            try {
+                finalizeRecording(stopRecording())
+            } catch (e: Exception) {
+                Log.e("StreamService", "stop recording failed", e)
+                finalizeRecording(null)
+            }
+        } else {
+            try {
+                stopDualStream()
+            } catch (_: Exception) {
+            }
         }
-        updateState { it.copy(isStreaming = false) }
+        updateState { it.copy(isStreaming = false, isRecording = false) }
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) {

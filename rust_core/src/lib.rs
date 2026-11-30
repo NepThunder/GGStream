@@ -1,5 +1,6 @@
 pub mod flv_muxer;
 pub mod layout_math;
+pub mod mp4_recorder;
 pub mod rtmp_publisher;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -7,6 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use bytes::Bytes;
 
+use mp4_recorder::{Mp4Recorder, RecorderStats};
 use rtmp_publisher::{
     run_publisher_worker, DisconnectRingBuffer, EndpointConfig, OutboundFlvPacket,
     ParsedRtmpEndpoint, PublisherMetrics,
@@ -27,6 +29,12 @@ pub enum StreamError {
     ConnectionFailed(String),
     #[error("Dual stream is already running")]
     AlreadyStreaming,
+    #[error("A recording is already running")]
+    AlreadyRecording,
+    #[error("No recording is running")]
+    NotRecording,
+    #[error("Recording failed: {0}")]
+    RecordingFailed(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +89,15 @@ pub audio_frames_sent: u64,
 pub youtube: TargetStats,
 pub tiktok: TargetStats,
 }
+#[derive(Clone, Debug)]
+pub struct RecordingStats {
+pub is_recording: bool,
+pub duration_ms: u64,
+pub bytes_written: u64,
+pub video_frames: u64,
+pub audio_frames: u64,
+pub error: String,
+}
 #[derive(Clone, Copy, Debug)]
 pub struct NormalizedRect {
 pub x: f32,
@@ -120,6 +137,10 @@ static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 static ACTIVE_STREAM: Mutex<Option<Arc<ActiveDualStream>>> = Mutex::new(None);
 static PENDING_AVC_SEQ: Mutex<Option<Bytes>> = Mutex::new(None);
 static PENDING_AAC_SEQ: Mutex<Option<Bytes>> = Mutex::new(None);
+static ACTIVE_RECORDER: Mutex<Option<Mp4Recorder>> = Mutex::new(None);
+static PENDING_SPS: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+static PENDING_PPS: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+static PENDING_ASC: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 fn runtime() -> &'static Runtime {
 RUNTIME.get_or_init(|| {
 Builder::new_multi_thread()
@@ -318,11 +339,151 @@ let _ = h.stop_tx.try_send(());
 }
 }
 }
+
+/// Opens the recording file from a borrowed Android file descriptor. The
+/// caller keeps owning its descriptor; Rust duplicates it, so closing either
+/// side never closes the other's copy.
+#[cfg(unix)]
+fn open_recording_file(fd: i32) -> Result<std::fs::File, StreamError> {
+    use std::os::fd::BorrowedFd;
+    let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
+    let owned = borrowed
+        .try_clone_to_owned()
+        .map_err(|e| StreamError::RecordingFailed(format!("could not use recording file: {e}")))?;
+    Ok(std::fs::File::from(owned))
+}
+
+#[cfg(not(unix))]
+fn open_recording_file(_fd: i32) -> Result<std::fs::File, StreamError> {
+    Err(StreamError::RecordingFailed(
+        "file-descriptor recording is only supported on Android".into(),
+    ))
+}
+
+fn to_recording_stats(stats: RecorderStats, is_recording: bool) -> RecordingStats {
+    RecordingStats {
+        is_recording,
+        duration_ms: stats.duration_ms,
+        bytes_written: stats.bytes_written,
+        video_frames: stats.video_frames,
+        audio_frames: stats.audio_frames,
+        error: stats.error,
+    }
+}
+
+/// Starts a standalone recording to the file behind `fd` (a MediaStore
+/// descriptor opened by the app). The encoded packets keep flowing through the
+/// existing push functions; the recorder picks them up alongside, or instead
+/// of, the RTMP publishers, so recording while live needs no extra work later.
+pub fn start_recording(
+    fd: i32,
+    width: u32,
+    height: u32,
+    fps: u32,
+    audio_sample_rate: u32,
+) -> Result<(), StreamError> {
+    if width == 0 || width > u16::MAX as u32 || height == 0 || height > u16::MAX as u32 {
+        return Err(StreamError::InvalidConfig);
+    }
+    if fps == 0 || audio_sample_rate == 0 {
+        return Err(StreamError::InvalidConfig);
+    }
+    {
+        let guard = ACTIVE_RECORDER.lock().unwrap();
+        if guard.is_some() {
+            return Err(StreamError::AlreadyRecording);
+        }
+    }
+    let file = open_recording_file(fd)?;
+    let mut recorder = Mp4Recorder::new(file, width, height, fps, audio_sample_rate);
+    if let (Some(sps), Some(pps)) = (
+        PENDING_SPS.lock().unwrap().clone(),
+        PENDING_PPS.lock().unwrap().clone(),
+    ) {
+        recorder.add_video_track(&sps, &pps);
+    }
+    if let Some(asc) = PENDING_ASC.lock().unwrap().clone() {
+        recorder.add_audio_track(&asc);
+    }
+    *ACTIVE_RECORDER.lock().unwrap() = Some(recorder);
+    Ok(())
+}
+
+/// Stops the recording, finalizes the file and returns its stats. The `error`
+/// field carries a write failure if the recording degraded partway.
+pub fn stop_recording() -> Result<RecordingStats, StreamError> {
+    let recorder = ACTIVE_RECORDER.lock().unwrap().take();
+    let Some(recorder) = recorder else {
+        return Err(StreamError::NotRecording);
+    };
+    Ok(to_recording_stats(recorder.finish(), false))
+}
+
+pub fn is_recording() -> bool {
+    ACTIVE_RECORDER.lock().unwrap().is_some()
+}
+
+pub fn get_recording_stats() -> RecordingStats {
+    let guard = ACTIVE_RECORDER.lock().unwrap();
+    match guard.as_ref() {
+        Some(recorder) => to_recording_stats(recorder.stats(), true),
+        None => RecordingStats {
+            is_recording: false,
+            duration_ms: 0,
+            bytes_written: 0,
+            video_frames: 0,
+            audio_frames: 0,
+            error: String::new(),
+        },
+    }
+}
+
+/// Adds the recorder's tracks once the encoder sequence headers are known.
+/// Called from the set_*_sequence_header functions and from start_recording
+/// when the headers arrived earlier (recording started while live).
+fn maybe_add_recorder_tracks() {
+    let (sps, pps) = (
+        PENDING_SPS.lock().unwrap().clone(),
+        PENDING_PPS.lock().unwrap().clone(),
+    );
+    let asc = PENDING_ASC.lock().unwrap().clone();
+    let mut guard = ACTIVE_RECORDER.lock().unwrap();
+    if let Some(recorder) = guard.as_mut() {
+        if let (Some(sps), Some(pps)) = (sps, pps) {
+            recorder.add_video_track(&sps, &pps);
+        }
+        if let Some(asc) = asc {
+            recorder.add_audio_track(&asc);
+        }
+    }
+}
+
+fn feed_video_to_recorder(
+    annex_b_data: &[u8],
+    timestamp_ms: u32,
+    composition_time_ms: i32,
+    is_keyframe: bool,
+) {
+    let mut guard = ACTIVE_RECORDER.lock().unwrap();
+    if let Some(recorder) = guard.as_mut() {
+        recorder.push_video(annex_b_data, timestamp_ms, composition_time_ms, is_keyframe);
+    }
+}
+
+fn feed_audio_to_recorder(raw_aac_data: &[u8], timestamp_ms: u32) {
+    let mut guard = ACTIVE_RECORDER.lock().unwrap();
+    if let Some(recorder) = guard.as_mut() {
+        recorder.push_audio(raw_aac_data, timestamp_ms);
+    }
+}
 pub fn set_video_sequence_header(target: StreamTarget, sps: Vec<u8>, pps: Vec<u8>) {
 let Some(avc_seq) = flv_muxer::build_avc_sequence_header(&sps, &pps) else {
 return;
 };
 *PENDING_AVC_SEQ.lock().unwrap() = Some(avc_seq.clone());
+*PENDING_SPS.lock().unwrap() = Some(flv_muxer::strip_annex_b_start_code(&sps).to_vec());
+*PENDING_PPS.lock().unwrap() = Some(flv_muxer::strip_annex_b_start_code(&pps).to_vec());
+maybe_add_recorder_tracks();
 let guard = ACTIVE_STREAM.lock().unwrap();
 if let Some(active) = guard.as_ref() {
 let metrics = match target {
@@ -339,6 +500,8 @@ let Some(aac_seq) = flv_muxer::build_aac_sequence_header(&audio_specific_config)
 return;
 };
 *PENDING_AAC_SEQ.lock().unwrap() = Some(aac_seq.clone());
+*PENDING_ASC.lock().unwrap() = Some(audio_specific_config);
+maybe_add_recorder_tracks();
 let guard = ACTIVE_STREAM.lock().unwrap();
 if let Some(active) = guard.as_ref() {
 if let Some(h) = &active.youtube {
@@ -380,6 +543,8 @@ h.ring_buffer.push(packet);
 }
 }
 }
+feed_video_to_recorder(&annex_b_data, timestamp_ms, composition_time_ms, is_keyframe);
+}
 pub fn push_encoded_audio_packet(raw_aac_data: Vec<u8>, timestamp_ms: u32) {
 let Some(flv_payload) = flv_muxer::mux_aac_audio_frame(&raw_aac_data) else {
 return;
@@ -403,6 +568,8 @@ timestamp_ms,
 });
 }
 }
+}
+feed_audio_to_recorder(&raw_aac_data, timestamp_ms);
 }
 pub fn consume_keyframe_request(target: StreamTarget) -> bool {
 let guard = ACTIVE_STREAM.lock().unwrap();

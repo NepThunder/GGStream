@@ -52,6 +52,52 @@ pub fn split_annex_b_nalus(data: &[u8]) -> Vec<&[u8]> {
     nalus
 }
 
+/// Converts Annex-B H.264 output from MediaCodec into AVCC length-prefixed NAL
+/// units (4-byte big-endian lengths, SPS/PPS filtered out). This is the sample
+/// payload for both FLV AVC NALU tags and MP4 `avc1` samples.
+pub fn avcc_nalus(annex_b_data: &[u8]) -> Option<Bytes> {
+    let nalus = split_annex_b_nalus(annex_b_data);
+    if nalus.is_empty() {
+        return None;
+    }
+
+    // Filter out inline SPS (7) and PPS (8) if MediaCodec prepended them, since they are sent via SeqHeader.
+    let slice_nalus: Vec<&[u8]> = nalus
+        .into_iter()
+        .filter(|n| !n.is_empty() && !matches!(n[0] & 0x1F, 7 | 8))
+        .collect();
+
+    if slice_nalus.is_empty() {
+        return None;
+    }
+
+    let payload_bytes: usize = slice_nalus.iter().map(|n| 4 + n.len()).sum();
+    let mut buf = BytesMut::with_capacity(payload_bytes);
+
+    for nalu in slice_nalus {
+        buf.put_u32(nalu.len() as u32);
+        buf.put_slice(nalu);
+    }
+
+    Some(buf.freeze())
+}
+
+/// Strips a 7-byte (no CRC) or 9-byte (CRC) ADTS header from a raw AAC frame if
+/// present; returns the raw AAC payload. The payload is the sample data for both
+/// FLV AAC tags and MP4 `mp4a` samples.
+pub fn strip_adts_header(raw_aac: &[u8]) -> &[u8] {
+    if raw_aac.len() > 7 && raw_aac[0] == 0xFF && (raw_aac[1] & 0xF0) == 0xF0 {
+        let has_crc = (raw_aac[1] & 0x01) == 0;
+        let header_len = if has_crc { 9 } else { 7 };
+        if raw_aac.len() <= header_len {
+            return &[];
+        }
+        &raw_aac[header_len..]
+    } else {
+        raw_aac
+    }
+}
+
 /// Builds an FLV AVC Sequence Header packet (`AVCPacketType = 0`) containing
 /// an ISO/IEC 14496-15 `AVCDecoderConfigurationRecord` from Android MediaCodec `csd-0` (SPS) and `csd-1` (PPS).
 pub fn build_avc_sequence_header(sps_raw: &[u8], pps_raw: &[u8]) -> Option<Bytes> {
@@ -95,23 +141,9 @@ pub fn build_avc_sequence_header(sps_raw: &[u8], pps_raw: &[u8]) -> Option<Bytes
 /// Converts Annex-B H.264 output from MediaCodec into an FLV AVC NALU Video Tag (`AVCPacketType = 1`)
 /// with 4-byte big-endian AVCC length prefixes.
 pub fn mux_avc_video_frame(annex_b_data: &[u8], is_keyframe: bool, composition_time_ms: i32) -> Option<Bytes> {
-    let nalus = split_annex_b_nalus(annex_b_data);
-    if nalus.is_empty() {
-        return None;
-    }
+    let nalus = avcc_nalus(annex_b_data)?;
 
-    // Filter out inline SPS (7) and PPS (8) if MediaCodec prepended them, since they are sent via SeqHeader.
-    let slice_nalus: Vec<&[u8]> = nalus
-        .into_iter()
-        .filter(|n| !n.is_empty() && !matches!(n[0] & 0x1F, 7 | 8))
-        .collect();
-
-    if slice_nalus.is_empty() {
-        return None;
-    }
-
-    let payload_bytes: usize = slice_nalus.iter().map(|n| 4 + n.len()).sum();
-    let mut buf = BytesMut::with_capacity(5 + payload_bytes);
+    let mut buf = BytesMut::with_capacity(5 + nalus.len());
 
     // FrameType: 1 = keyframe, 2 = inter-frame; CodecID: 7 = AVC
     let frame_and_codec = if is_keyframe { 0x17 } else { 0x27 };
@@ -124,10 +156,7 @@ pub fn mux_avc_video_frame(annex_b_data: &[u8], is_keyframe: bool, composition_t
     buf.put_u8(((ct >> 8) & 0xFF) as u8);
     buf.put_u8((ct & 0xFF) as u8);
 
-    for nalu in slice_nalus {
-        buf.put_u32(nalu.len() as u32);
-        buf.put_slice(nalu);
-    }
+    buf.put_slice(&nalus);
 
     Some(buf.freeze())
 }
@@ -153,17 +182,10 @@ pub fn mux_aac_audio_frame(raw_aac: &[u8]) -> Option<Bytes> {
         return None;
     }
 
-    // Strip 7-byte ADTS header if syncword 0xFFF is detected
-    let payload = if raw_aac.len() > 7 && raw_aac[0] == 0xFF && (raw_aac[1] & 0xF0) == 0xF0 {
-        let has_crc = (raw_aac[1] & 0x01) == 0;
-        let header_len = if has_crc { 9 } else { 7 };
-        if raw_aac.len() <= header_len {
-            return None;
-        }
-        &raw_aac[header_len..]
-    } else {
-        raw_aac
-    };
+    let payload = strip_adts_header(raw_aac);
+    if payload.is_empty() {
+        return None;
+    }
 
     let mut buf = BytesMut::with_capacity(2 + payload.len());
     buf.put_u8(0xAF);

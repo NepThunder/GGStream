@@ -25,6 +25,16 @@ namespace stream_core {
 
     DualStreamStats get_stream_stats();
 
+    [Throws=StreamError]
+    void start_recording(i32 fd, u32 width, u32 height, u32 fps, u32 audio_sample_rate);
+
+    [Throws=StreamError]
+    RecordingStats stop_recording();
+
+    boolean is_recording();
+
+    RecordingStats get_recording_stats();
+
     DualCanvasLayout compute_dual_canvas_layout(
         u32 game_width,
         u32 game_height,
@@ -40,6 +50,9 @@ enum StreamError {
     "InvalidConfig",
     "ConnectionFailed",
     "AlreadyStreaming",
+    "AlreadyRecording",
+    "NotRecording",
+    "RecordingFailed",
 };
 
 enum StreamTarget {
@@ -89,6 +102,15 @@ dictionary DualStreamStats {
     u64 audio_frames_sent;
     TargetStats youtube;
     TargetStats tiktok;
+};
+
+dictionary RecordingStats {
+    boolean is_recording;
+    u64 duration_ms;
+    u64 bytes_written;
+    u64 video_frames;
+    u64 audio_frames;
+    string error;
 };
 
 dictionary NormalizedRect {
