@@ -1,4 +1,4 @@
-package com.livestream.dual
+package com.ggstream
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo

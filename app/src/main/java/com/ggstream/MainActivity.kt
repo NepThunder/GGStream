@@ -1,4 +1,4 @@
-package com.livestream.dual
+package com.ggstream
 
 import android.Manifest
 import android.app.Activity

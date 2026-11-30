@@ -1,4 +1,4 @@
-package com.livestream.dual
+package com.ggstream
 
 /** Full overlay height in px, from the screen height and density. The 443dp
  * cap binds only in portrait (1550px); landscape is limited by the screen

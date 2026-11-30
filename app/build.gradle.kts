@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.livestream.dual"
+    namespace = "com.ggstream"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.livestream.dual"
+        applicationId = "com.ggstream"
         minSdk = 30
         targetSdk = 36
         versionCode = 1
