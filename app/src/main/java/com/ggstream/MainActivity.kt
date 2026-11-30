@@ -9,10 +9,12 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
@@ -45,7 +47,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +70,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -1114,7 +1116,6 @@ fun LiveStreamScreen(
     var recCodec by remember { mutableStateOf(initialRecCodec) }
     var recAudioSource by remember { mutableStateOf(initialRecAudioSource) }
     var recSaveLocation by remember { mutableStateOf(initialRecSaveLocation) }
-    var showSaveLocationDialog by remember { mutableStateOf(false) }
     val effectiveRecAudioSource = if (source == StreamService.SOURCE_CAMERA) {
         StreamService.AUDIO_MIC
     } else {
@@ -1131,6 +1132,23 @@ fun LiveStreamScreen(
         onRecSettingsChange(
             recResolution, recFps, recBitrateKbps, recCodec, recAudioSource, recSaveLocation
         )
+    }
+
+    val context = LocalContext.current
+    val pickSaveFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            recSaveLocation = uri.toString()
+            persistRecSettings()
+        }
     }
 
     Column(
@@ -1833,10 +1851,10 @@ fun LiveStreamScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (recording) {
-                            "Saving to $recSaveLocation" +
+                            "Saving to ${saveLocationDisplayName(recSaveLocation)}" +
                                 (state.recordingFileName?.let { " · $it" } ?: "")
                         } else {
-                            "Saves a video to $recSaveLocation — no need to go live."
+                            "Saves a video to ${saveLocationDisplayName(recSaveLocation)} — no need to go live."
                         },
                         fontSize = 13.sp,
                         color = TextSecondary
@@ -2099,11 +2117,11 @@ fun LiveStreamScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(CardBg, RoundedCornerShape(14.dp))
-                            .clickable { showSaveLocationDialog = true }
+                            .clickable { pickSaveFolderLauncher.launch(null) }
                             .padding(14.dp)
                     ) {
                         Text(
-                            text = recSaveLocation,
+                            text = saveLocationDisplayName(recSaveLocation),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TextPrimary,
@@ -2232,47 +2250,21 @@ fun LiveStreamScreen(
                 modifier = Modifier.clickable { onOpenPrivacy() }
             )
         }
+    }
+}
 
-        if (showSaveLocationDialog) {
-            AlertDialog(
-                onDismissRequest = { showSaveLocationDialog = false },
-                title = {
-                    Text(
-                        text = "Save recordings to",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary
-                    )
-                },
-                text = {
-                    Column {
-                        listOf("Movies/LiveStream", "Movies/GGStream", "DCIM/GGStream").forEach { location ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        recSaveLocation = location
-                                        persistRecSettings()
-                                        showSaveLocationDialog = false
-                                    }
-                                    .padding(vertical = 10.dp)
-                            ) {
-                                ConnectMethodRadio(selected = recSaveLocation == location)
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = location,
-                                    fontSize = 15.sp,
-                                    color = TextPrimary
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {},
-                containerColor = CardBg
-            )
-        }
+/// Friendly name for a recording save location. A plain path (the default
+/// "Movies/LiveStream") is shown as-is; a picked folder (a Storage Access
+/// Framework tree URI like content://.../tree/primary%3AMovies%2FGGStream)
+/// shows its path, e.g. "Movies/GGStream".
+private fun saveLocationDisplayName(location: String): String {
+    if (!location.startsWith("content://")) return location
+    return try {
+        val treeId = DocumentsContract.getTreeDocumentId(Uri.parse(location))
+        val path = treeId.substringAfter(":", "")
+        if (path.isEmpty()) location else path
+    } catch (_: Exception) {
+        location
     }
 }
 

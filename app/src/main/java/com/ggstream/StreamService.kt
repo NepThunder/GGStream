@@ -27,6 +27,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.StatFs
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
@@ -654,6 +655,32 @@ class StreamService : Service() {
     private fun createRecordingFile(saveLocation: String): Triple<Uri, ParcelFileDescriptor, String>? {
         val name = "Recording_" +
             SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date()) + ".mp4"
+        if (saveLocation.startsWith("content://")) {
+            // A folder picked with the system folder picker (a Storage Access
+            // Framework tree URI). Create the file inside that folder.
+            return try {
+                val treeUri = Uri.parse(saveLocation)
+                val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+                val docUri = DocumentsContract.createDocument(
+                    contentResolver, parentUri, "video/mp4", name
+                ) ?: return null
+                val pfd = try {
+                    contentResolver.openFileDescriptor(docUri, "w")
+                } catch (_: Exception) {
+                    null
+                } ?: run {
+                    try {
+                        DocumentsContract.deleteDocument(contentResolver, docUri)
+                    } catch (_: Exception) {
+                    }
+                    return null
+                }
+                Triple(docUri, pfd, name)
+            } catch (_: Exception) {
+                null
+            }
+        }
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -806,13 +833,18 @@ class StreamService : Service() {
             return
         }
         if (stats != null && stats.videoFrames > 0uL) {
-            try {
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.IS_PENDING, 0)
+            // MediaStore files are created IS_PENDING=1 and only become visible
+            // once cleared here. Files in a picked folder (Storage Access
+            // Framework) have no pending flag — they are visible already.
+            if (uri.authority == MediaStore.AUTHORITY) {
+                try {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Video.Media.IS_PENDING, 0)
+                    }
+                    contentResolver.update(uri, values, null, null)
+                } catch (e: Exception) {
+                    Log.e("StreamService", "finalize recording failed", e)
                 }
-                contentResolver.update(uri, values, null, null)
-            } catch (e: Exception) {
-                Log.e("StreamService", "finalize recording failed", e)
             }
             val partial = if (stats.error.isNotEmpty()) " (partial — ${stats.error})" else ""
             updateState {
