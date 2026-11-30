@@ -76,7 +76,7 @@ data class StreamContentDetailsCreate(
 
 data class LiveStreamCreateRequest(
     @SerializedName("snippet") val snippet: StreamSnippetCreate,
-    @SerializedName("cdn") val cdn: StreamCdnCreate,
+    @SerializedName("cdn") val cdn: StreamCdnCreate = StreamCdnCreate(),
     @SerializedName("contentDetails") val contentDetails: StreamContentDetailsCreate =
         StreamContentDetailsCreate()
 )
