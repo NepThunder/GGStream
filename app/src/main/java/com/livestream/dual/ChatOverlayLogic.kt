@@ -13,33 +13,29 @@ fun computeFullHeightPx(screenHeightPx: Int, density: Float): Int {
 }
 
 /**
- * Target overlay height in px.
- * keyboardH = screenH - visibleBottom. If the keyboard is open (taller than 100dp),
- * the overlay shrinks so its bottom (the input row) sits just above the keyboard.
- * If the keyboard is closed, the overlay STAYS at its current height — it never
- * grows back to full height on its own. Full height only comes back when the
- * overlay is closed and reopened (a fresh show()). This is deliberate: the
- * grow-back-after-typing restore was the flaky part (builds 56-67), so it is
- * gone. The overlay shrinks to fit above the keyboard and stays there.
- * Never smaller than 120dp, and never taller than fullHeightPx (while the
- * keyboard is animating open, the visible bottom can still be high enough that
- * the raw shrink value would exceed full height).
+ * New overlay Y in px when the keyboard opens or closes. The overlay NEVER
+ * changes height — it only slides up (pan) so the input row sits just above
+ * the keyboard, and slides back down to restY when the keyboard closes.
+ * keyboardH = screenH - visibleBottom. If the keyboard is open (taller than
+ * 100dp), the overlay's bottom should sit just above the keyboard top, so
+ * newY = visibleBottom - margin - overlayHeight. If that is below restY
+ * (the overlay already fits above the keyboard), stay at restY. If the
+ * keyboard is closed, return restY.
  */
-fun computeTargetHeight(
+fun computePanY(
     visibleBottom: Int,
     screenH: Int,
-    overlayY: Int,
-    fullHeightPx: Int,
-    currentHeight: Int,
+    overlayHeight: Int,
+    restY: Int,
     density: Float
 ): Int {
-    val minH = (120 * density).toInt()
     val margin = (8 * density).toInt()
     val keyboardH = screenH - visibleBottom
     if (keyboardH > (100 * density).toInt()) {
-        return (visibleBottom - overlayY - margin).coerceIn(minH, fullHeightPx)
+        val pannedY = visibleBottom - margin - overlayHeight
+        return minOf(pannedY, restY)
     }
-    return currentHeight
+    return restY
 }
 
 /**

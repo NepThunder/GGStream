@@ -27,59 +27,54 @@ class ChatOverlayLogicTest {
     }
 
     @Test
-    fun targetHeightPortraitKeyboardOpen() {
-        // Log 19:17:39: visibleBottom=1624, keyboardH=1148, overlay y=80dp (280px).
-        // 1624 - 280 - 8dp(28px) = 1316px. The overlay shrinks so the input sits
-        // just above the keyboard.
-        assertEquals(1316, computeTargetHeight(1624, 2772, 280, 1610, 1610, density))
+    fun panPortraitKeyboardOpen() {
+        // Log 19:17:39: visibleBottom=1624, keyboardH=1148, overlay 1610px at y=280.
+        // The input sits at the overlay bottom (280 + 1610 = 1890), below the
+        // keyboard top (1624). Pan up so the bottom is just above the keyboard:
+        // 1624 - 28 - 1610 = -14. The height stays 1610.
+        assertEquals(-14, computePanY(1624, 2772, 1610, 280, density))
     }
 
     @Test
-    fun targetHeightPortraitKeyboardClosedStaysPut() {
+    fun panPortraitKeyboardClosedReturnsToRest() {
         // Log 19:17:52: visibleBottom=2618, keyboardH=154 (nav bar, not a keyboard).
-        // The overlay was shrunk to 1316 while typing. When the keyboard closes it
-        // STAYS at 1316 — there is no grow-back to full height. Full height only
-        // comes back when the overlay is closed and reopened.
-        assertEquals(1316, computeTargetHeight(2618, 2772, 280, 1610, 1316, density))
+        // The keyboard is closed, so the overlay slides back down to its rest Y.
+        assertEquals(280, computePanY(2618, 2772, 1610, 280, density))
     }
 
     @Test
-    fun targetHeightLandscapeKeyboardOpen() {
-        // Log 19:34:49: visibleBottom=428, keyboardH=812, overlay dragged to y=-20.
-        // 428 - (-20) - 28 = 420px.
-        assertEquals(420, computeTargetHeight(428, 1240, -20, 903, 903, density))
+    fun panLandscapeKeyboardOpen() {
+        // Log 19:34:49: visibleBottom=428, keyboardH=812, overlay 903px at y=280.
+        // Pan up so the input clears the keyboard: 428 - 28 - 903 = -503. The
+        // top of the overlay goes off-screen; the input and recent messages
+        // stay visible. The height stays 903.
+        assertEquals(-503, computePanY(428, 1240, 903, 280, density))
     }
 
     @Test
-    fun targetHeightLandscapeKeyboardClosedStaysPut() {
-        // Keyboard closed in landscape: the overlay stays at its shrunk height
-        // (420px) instead of growing back to 903px.
-        assertEquals(420, computeTargetHeight(1240, 1240, 280, 903, 420, density))
+    fun panLandscapeKeyboardClosedReturnsToRest() {
+        assertEquals(280, computePanY(1240, 1240, 903, 280, density))
     }
 
     @Test
-    fun targetHeightKeyboardExactlyAtThresholdStaysPut() {
-        // keyboardH = 2772 - 2422 = 350px = exactly 100dp. The shrink only applies
-        // when keyboardH is STRICTLY above 100dp, so at exactly 100dp the height
-        // stays where it is.
-        assertEquals(1316, computeTargetHeight(2422, 2772, 280, 1610, 1316, density))
+    fun panAlreadyFitsDoesNotMove() {
+        // A short overlay (400px) at y=0 already fits above the keyboard
+        // (428 - 28 - 400 = 0, which is not above the rest Y of 0).
+        assertEquals(0, computePanY(428, 1240, 400, 0, density))
     }
 
     @Test
-    fun targetHeightKeyboardBarelyOpenNeverExceedsFull() {
-        // keyboardH = 351px, just above the threshold. The raw shrink value would be
-        // 2421 - 280 - 28 = 2113px — TALLER than the full height (1610px). While the
-        // keyboard is animating open the visible bottom can still be high enough for
-        // this, which would make the overlay briefly grow past full height and then
-        // snap back. It must be capped at full height.
-        assertEquals(1610, computeTargetHeight(2421, 2772, 280, 1610, 1610, density))
+    fun panDraggedDownKeyboardOpenPansBackUp() {
+        // The user dragged the overlay down to y=500 while the keyboard is open.
+        // It must pan back up to -503 so the input stays above the keyboard.
+        assertEquals(-503, computePanY(428, 1240, 903, 500, density))
     }
 
     @Test
-    fun targetHeightNeverBelowMin() {
-        // Overlay dragged far down (y=2000px): 1624 - 2000 - 28 = -404, which must
-        // clamp to the 120dp minimum (420px), never negative or zero.
-        assertEquals(420, computeTargetHeight(1624, 2772, 2000, 1610, 1610, density))
+    fun panKeyboardExactlyAtThresholdDoesNotMove() {
+        // keyboardH = 2772 - 2422 = 350px = exactly 100dp. The pan only applies
+        // when keyboardH is STRICTLY above 100dp, so at exactly 100dp it stays.
+        assertEquals(280, computePanY(2422, 2772, 1610, 280, density))
     }
 
     @Test
