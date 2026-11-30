@@ -25,6 +25,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +65,18 @@ fun CreateLivestreamScreen(
     ) { uri ->
         thumbnailUri = uri
         error = null
+    }
+
+    var broadcasts by remember { mutableStateOf<List<BroadcastItem>?>(null) }
+    var loadingBroadcasts by remember { mutableStateOf(true) }
+    var broadcastsError by remember { mutableStateOf<String?>(null) }
+    var selectingId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val result = YouTubeLiveManager.listScheduledBroadcasts(context)
+        loadingBroadcasts = false
+        result.onSuccess { broadcasts = it }
+        result.onFailure { broadcastsError = it.message ?: "Could not load your livestreams." }
     }
 
     Surface(
@@ -130,6 +143,146 @@ fun CreateLivestreamScreen(
                             fontSize = 13.sp,
                             color = TextSecondary
                         )
+                    }
+                }
+            }
+
+            Surface(
+                color = CardBg,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text(
+                        text = "Your livestreams",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Pick one to go live on it — or create a new one below.",
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    when {
+                        loadingBroadcasts -> {
+                            Text(
+                                text = "Loading…",
+                                fontSize = 13.sp,
+                                color = TextSecondary
+                            )
+                        }
+                        broadcastsError != null -> {
+                            Text(
+                                text = broadcastsError!!,
+                                fontSize = 13.sp,
+                                color = AccentRed
+                            )
+                        }
+                        broadcasts.isNullOrEmpty() -> {
+                            Text(
+                                text = "No scheduled or live livestreams on YouTube yet.",
+                                fontSize = 13.sp,
+                                color = TextSecondary
+                            )
+                        }
+                        else -> {
+                            broadcasts!!.forEach { item ->
+                                val isCurrent = savedBroadcast?.id == item.id
+                                val isSelecting = selectingId == item.id
+                                Surface(
+                                    color = if (isCurrent) FieldBg else Color.Transparent,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.snippet?.title?.ifBlank { null }
+                                                    ?: "Live stream",
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TextPrimary,
+                                                maxLines = 1
+                                            )
+                                            val scheduled = item.snippet?.scheduledStartTime
+                                            if (scheduled != null) {
+                                                Text(
+                                                    text = formatScheduledTime(scheduled),
+                                                    fontSize = 12.sp,
+                                                    color = TextSecondary
+                                                )
+                                            }
+                                            Text(
+                                                text = listOfNotNull(
+                                                    when (item.status?.lifeCycleStatus) {
+                                                        "live", "liveStarting" -> "Live now"
+                                                        "created" -> "Scheduled"
+                                                        else -> item.status?.lifeCycleStatus
+                                                    },
+                                                    when (item.status?.privacyStatus) {
+                                                        YouTubeLiveManager.PRIVACY_PUBLIC -> "Public"
+                                                        YouTubeLiveManager.PRIVACY_UNLISTED -> "Unlisted"
+                                                        YouTubeLiveManager.PRIVACY_PRIVATE -> "Private"
+                                                        else -> null
+                                                    }
+                                                ).joinToString(" · "),
+                                                fontSize = 12.sp,
+                                                color = TextSecondary
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        when {
+                                            isCurrent -> Text(
+                                                text = "Current",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = AccentRed
+                                            )
+                                            isSelecting -> Text(
+                                                text = "Loading…",
+                                                fontSize = 13.sp,
+                                                color = TextSecondary
+                                            )
+                                            else -> TextButton(
+                                                onClick = {
+                                                    selectingId = item.id
+                                                    error = null
+                                                    scope.launch {
+                                                        val result =
+                                                            YouTubeLiveManager.useExistingBroadcast(
+                                                                context, item
+                                                            )
+                                                        selectingId = null
+                                                        result.onSuccess { onSaved(it) }
+                                                        result.onFailure {
+                                                            error = it.message
+                                                                ?: "Could not use this livestream."
+                                                        }
+                                                    }
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = "Use this",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = AccentRed
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -357,5 +510,15 @@ private fun readThumbnailBytes(context: Context, uri: Uri): Pair<ByteArray?, Str
         bytes to mime
     } catch (_: Exception) {
         null to null
+    }
+}
+
+private fun formatScheduledTime(iso: String): String {
+    return try {
+        val instant = java.time.Instant.parse(iso)
+        val local = instant.atZone(java.time.ZoneId.systemDefault())
+        local.format(java.time.format.DateTimeFormatter.ofPattern("MMM d, h:mm a"))
+    } catch (_: Exception) {
+        iso
     }
 }
