@@ -70,6 +70,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.browser.customtabs.CustomTabsIntent
@@ -87,12 +88,14 @@ class MainActivity : ComponentActivity() {
     private var chatError by mutableStateOf<String?>(null)
     private var streamMode by mutableStateOf(StreamService.STREAM_MODE_YOUTUBE)
     private var connectMethod by mutableStateOf(StreamService.CONNECT_YOUTUBE)
+    private var audioSource by mutableStateOf(StreamService.AUDIO_MIC)
     private var savedBroadcast by mutableStateOf<SavedBroadcast?>(null)
     private var showLivestreamSetup by mutableStateOf(false)
     private var goLiveError by mutableStateOf<String?>(null)
     private var goLiveStarting by mutableStateOf(false)
     private var pendingYoutubeUrl = ""
     private var pendingYoutubeKey = ""
+    private var pendingAudioSource = StreamService.AUDIO_MIC
     private var pendingQuality = StreamService.QUALITY_720P60
     private var pendingBitrateKbps = 8000
 
@@ -127,6 +130,21 @@ class MainActivity : ComponentActivity() {
 
     private fun saveConnectMethod(method: String) {
         prefs.edit().putString("connect_method", method).apply()
+    }
+
+    private fun savedAudioSource(): String {
+        val stored = prefs.getString("audio_source", null)
+        return if (stored == StreamService.AUDIO_INTERNAL ||
+            stored == StreamService.AUDIO_INTERNAL_MIC
+        ) {
+            stored
+        } else {
+            StreamService.AUDIO_MIC
+        }
+    }
+
+    private fun saveAudioSource(source: String) {
+        prefs.edit().putString("audio_source", source).apply()
     }
 
     private fun defaultBitrateKbps(quality: String): Int =
@@ -245,6 +263,7 @@ class MainActivity : ComponentActivity() {
                 source = StreamService.SOURCE_SCREEN,
                 quality = pendingQuality,
                 bitrateKbps = pendingBitrateKbps,
+                audioSource = pendingAudioSource,
                 resultCode = result.resultCode,
                 resultData = result.data
             )
@@ -265,6 +284,7 @@ class MainActivity : ComponentActivity() {
         refreshChatState()
         streamMode = savedStreamMode()
         connectMethod = savedConnectMethod()
+        audioSource = savedAudioSource()
         savedBroadcast = YouTubeLiveManager.getSavedBroadcast(this)
         handleOAuthRedirect(intent)
         if (YouTubeAuth.isSignedIn(this) && ChatManager.channel.value == null) {
@@ -320,6 +340,11 @@ class MainActivity : ComponentActivity() {
                                 connectMethod = method
                                 saveConnectMethod(method)
                             },
+                            initialAudioSource = audioSource,
+                            onAudioSourceChange = { source ->
+                                audioSource = source
+                                saveAudioSource(source)
+                            },
                             onOpenLivestreamSetup = { showLivestreamSetup = true },
                             onConnectYouTube = { launchWebAuth() },
                             onDisconnectYouTube = {
@@ -341,15 +366,15 @@ class MainActivity : ComponentActivity() {
                                 saveChatEnabled(enabled)
                             },
                             onRequestPermissions = { requestPermissionsIfNeeded() },
-                            onStart = { youtubeUrl, youtubeKey, source, quality, bitrateKbps ->
+                            onStart = { youtubeUrl, youtubeKey, source, quality, bitrateKbps, audioSource ->
                                 if (goLiveStarting) return@LiveStreamScreen
                                 goLiveError = null
                                 goLiveStarting = true
                                 saveStreamSettings(youtubeKey, quality, bitrateKbps)
-                                beginGoLive(youtubeUrl, youtubeKey, source, quality, bitrateKbps)
+                                beginGoLive(youtubeUrl, youtubeKey, source, quality, bitrateKbps, audioSource)
                             },
-                            onGoLiveYouTube = { source, quality, bitrateKbps ->
-                                goLiveYouTube(source, quality, bitrateKbps)
+                            onGoLiveYouTube = { source, quality, bitrateKbps, audioSource ->
+                                goLiveYouTube(source, quality, bitrateKbps, audioSource)
                             },
                             onStop = {
                                 val intent = Intent(this, StreamService::class.java).apply {
@@ -369,7 +394,8 @@ class MainActivity : ComponentActivity() {
         youtubeKey: String,
         source: String,
         quality: String,
-        bitrateKbps: Int
+        bitrateKbps: Int,
+        audioSource: String
     ) {
         // S1: never start a stream over cleartext RTMP for a YouTube host.
         val secureUrl = YouTubeLiveManager.toRtmps(youtubeUrl)
@@ -378,6 +404,7 @@ class MainActivity : ComponentActivity() {
             pendingYoutubeKey = youtubeKey
             pendingQuality = quality
             pendingBitrateKbps = bitrateKbps
+            pendingAudioSource = audioSource
             val manager = getSystemService(
                 Context.MEDIA_PROJECTION_SERVICE
             ) as MediaProjectionManager
@@ -388,13 +415,14 @@ class MainActivity : ComponentActivity() {
                 youtubeKey = youtubeKey,
                 source = StreamService.SOURCE_CAMERA,
                 quality = quality,
-                bitrateKbps = bitrateKbps
+                bitrateKbps = bitrateKbps,
+                audioSource = audioSource
             )
             goLiveStarting = false
         }
     }
 
-    private fun goLiveYouTube(source: String, quality: String, bitrateKbps: Int) {
+    private fun goLiveYouTube(source: String, quality: String, bitrateKbps: Int, audioSource: String) {
         if (goLiveStarting) return
         if (!YouTubeAuth.isSignedIn(this)) {
             goLiveError = "Connect YouTube first, or pick RTMP below and enter a stream key."
@@ -414,7 +442,8 @@ class MainActivity : ComponentActivity() {
             youtubeKey = broadcast.streamKey,
             source = source,
             quality = quality,
-            bitrateKbps = bitrateKbps
+            bitrateKbps = bitrateKbps,
+            audioSource = audioSource
         )
     }
 
@@ -424,6 +453,7 @@ class MainActivity : ComponentActivity() {
         source: String,
         quality: String = StreamService.QUALITY_720P60,
         bitrateKbps: Int = 0,
+        audioSource: String = StreamService.AUDIO_MIC,
         resultCode: Int = 0,
         resultData: Intent? = null
     ) {
@@ -434,6 +464,7 @@ class MainActivity : ComponentActivity() {
             putExtra(StreamService.EXTRA_SOURCE, source)
             putExtra(StreamService.EXTRA_QUALITY, quality)
             putExtra(StreamService.EXTRA_BITRATE, bitrateKbps)
+            putExtra(StreamService.EXTRA_AUDIO_SOURCE, audioSource)
             if (source == StreamService.SOURCE_SCREEN) {
                 putExtra(StreamService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(StreamService.EXTRA_RESULT_DATA, resultData)
@@ -513,7 +544,9 @@ fun SourceOption(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 14.sp,
+    enabled: Boolean = true
 ) {
     Box(
         contentAlignment = Alignment.Center,
@@ -522,14 +555,18 @@ fun SourceOption(
                 if (selected) AccentRed else Color.Transparent,
                 RoundedCornerShape(10.dp)
             )
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 10.dp)
     ) {
         Text(
             text = label,
-            fontSize = 14.sp,
+            fontSize = fontSize,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) Color.White else TextSecondary,
+            color = when {
+                !enabled -> TextSecondary.copy(alpha = 0.4f)
+                selected -> Color.White
+                else -> TextSecondary
+            },
             textAlign = TextAlign.Center
         )
     }
@@ -840,11 +877,13 @@ fun LiveStreamScreen(
     chatError: String? = null,
     streamMode: String = StreamService.STREAM_MODE_YOUTUBE,
     connectMethod: String = StreamService.CONNECT_YOUTUBE,
+    initialAudioSource: String = StreamService.AUDIO_MIC,
     savedBroadcast: SavedBroadcast? = null,
     goLiveError: String? = null,
     goLiveStarting: Boolean = false,
     onModeChange: (String) -> Unit = {},
     onConnectMethodChange: (String) -> Unit = {},
+    onAudioSourceChange: (String) -> Unit = {},
     onOpenLivestreamSetup: () -> Unit = {},
     onConnectYouTube: () -> Unit = {},
     onDisconnectYouTube: () -> Unit = {},
@@ -852,14 +891,21 @@ fun LiveStreamScreen(
     onAllowOverlay: () -> Unit = {},
     onToggleChat: (Boolean) -> Unit = {},
     onRequestPermissions: () -> Unit,
-    onStart: (String, String, String, String, Int) -> Unit,
-    onGoLiveYouTube: (String, String, Int) -> Unit = { _, _, _ -> },
+    onStart: (String, String, String, String, Int, String) -> Unit,
+    onGoLiveYouTube: (String, String, Int, String) -> Unit = { _, _, _, _ -> },
     onStop: () -> Unit
 ) {
     val state by StreamService.state.collectAsState()
     var youtubeUrl by remember { mutableStateOf("rtmps://a.rtmps.youtube.com/live2") }
     var youtubeKey by remember { mutableStateOf(initialYoutubeKey) }
     var source by remember { mutableStateOf(StreamService.SOURCE_SCREEN) }
+    var audioSource by remember { mutableStateOf(initialAudioSource) }
+    // Internal audio is captured through screen capture, so Camera can only use the mic.
+    val effectiveAudioSource = if (source == StreamService.SOURCE_CAMERA) {
+        StreamService.AUDIO_MIC
+    } else {
+        audioSource
+    }
     var quality by remember { mutableStateOf(initialQuality) }
     fun defaultMbps(q: String) = if (q == StreamService.QUALITY_1080P30) "10" else "8"
     var bitrateText by remember {
@@ -1090,6 +1136,65 @@ fun LiveStreamScreen(
                         selected = source == StreamService.SOURCE_CAMERA,
                         onClick = { source = StreamService.SOURCE_CAMERA },
                         modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        if (!live) {
+            Column {
+                Text(
+                    text = "Sound",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSecondary
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(CardBg, RoundedCornerShape(14.dp))
+                        .padding(4.dp)
+                ) {
+                    SourceOption(
+                        label = "Internal + Mic",
+                        selected = effectiveAudioSource == StreamService.AUDIO_INTERNAL_MIC,
+                        onClick = {
+                            audioSource = StreamService.AUDIO_INTERNAL_MIC
+                            onAudioSourceChange(StreamService.AUDIO_INTERNAL_MIC)
+                        },
+                        modifier = Modifier.weight(1f),
+                        fontSize = 13.sp,
+                        enabled = source == StreamService.SOURCE_SCREEN
+                    )
+                    SourceOption(
+                        label = "Internal only",
+                        selected = effectiveAudioSource == StreamService.AUDIO_INTERNAL,
+                        onClick = {
+                            audioSource = StreamService.AUDIO_INTERNAL
+                            onAudioSourceChange(StreamService.AUDIO_INTERNAL)
+                        },
+                        modifier = Modifier.weight(1f),
+                        fontSize = 13.sp,
+                        enabled = source == StreamService.SOURCE_SCREEN
+                    )
+                    SourceOption(
+                        label = "Mic only",
+                        selected = effectiveAudioSource == StreamService.AUDIO_MIC,
+                        onClick = {
+                            audioSource = StreamService.AUDIO_MIC
+                            onAudioSourceChange(StreamService.AUDIO_MIC)
+                        },
+                        modifier = Modifier.weight(1f),
+                        fontSize = 13.sp
+                    )
+                }
+                if (source == StreamService.SOURCE_CAMERA) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Internal audio needs screen capture.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
                     )
                 }
             }
@@ -1351,7 +1456,7 @@ fun LiveStreamScreen(
             )
         } else if (streamMode == StreamService.STREAM_MODE_YOUTUBE && connectMethod == StreamService.CONNECT_YOUTUBE) {
             Button(
-                onClick = { onGoLiveYouTube(source, quality, bitrateKbps) },
+                onClick = { onGoLiveYouTube(source, quality, bitrateKbps, effectiveAudioSource) },
                 enabled = ytSignedIn && savedBroadcast != null && !goLiveStarting,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,
@@ -1391,7 +1496,7 @@ fun LiveStreamScreen(
             streamMode == StreamService.STREAM_MODE_RTMP
         ) {
             Button(
-                onClick = { onStart(youtubeUrl, youtubeKey, source, quality, bitrateKbps) },
+                onClick = { onStart(youtubeUrl, youtubeKey, source, quality, bitrateKbps, effectiveAudioSource) },
                 enabled = youtubeKey.isNotBlank() && !goLiveStarting,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,

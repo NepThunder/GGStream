@@ -10,7 +10,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
@@ -83,6 +85,10 @@ class StreamService : Service() {
         const val STREAM_MODE_TIKTOK = "tiktok"
         const val CONNECT_YOUTUBE = "youtube"
         const val CONNECT_RTMP = "rtmp"
+        const val EXTRA_AUDIO_SOURCE = "audio_source"
+        const val AUDIO_MIC = "mic"
+        const val AUDIO_INTERNAL = "internal"
+        const val AUDIO_INTERNAL_MIC = "internal_mic"
 
         private data class Quality(val width: Int, val height: Int, val fps: Int, val bitrateKbps: Int, val label: String)
 
@@ -111,7 +117,9 @@ class StreamService : Service() {
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var source: String = SOURCE_SCREEN
+    private var audioSource: String = AUDIO_MIC
     private var audioRecord: AudioRecord? = null
+    private var internalAudioRecord: AudioRecord? = null
     private var audioThread: Thread? = null
     @Volatile
     private var audioRunning = false
@@ -187,6 +195,7 @@ class StreamService : Service() {
                 source = intent.getStringExtra(EXTRA_SOURCE) ?: SOURCE_SCREEN
                 val quality = intent.getStringExtra(EXTRA_QUALITY) ?: QUALITY_720P60
                 val bitrateKbps = intent.getIntExtra(EXTRA_BITRATE, 0)
+                audioSource = intent.getStringExtra(EXTRA_AUDIO_SOURCE) ?: AUDIO_MIC
                 val fgsType = if (source == SOURCE_SCREEN) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -527,43 +536,125 @@ class StreamService : Service() {
             sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
         val bufferSize = maxOf(minBuffer, 8192)
-        val record = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.MIC, sampleRate,
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize
-            )
-        } catch (e: Exception) {
-            updateState { it.copy(error = "mic failed: ${e.message}") }
+        val projection = mediaProjection
+        val useInternal = audioSource != AUDIO_MIC && source == SOURCE_SCREEN && projection != null
+        val useMic = audioSource != AUDIO_INTERNAL || !useInternal
+        if (audioSource != AUDIO_MIC && !useInternal) {
+            Log.w("StreamService", "internal audio unavailable (needs screen capture) — using mic only")
+        }
+        val micRecord: AudioRecord? = if (useMic) {
+            try {
+                AudioRecord(
+                    MediaRecorder.AudioSource.MIC, sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize
+                )
+            } catch (e: Exception) {
+                Log.e("StreamService", "mic record failed", e)
+                null
+            }
+        } else {
+            null
+        }
+        val internalRecord: AudioRecord? = if (useInternal) {
+            try {
+                val config = AudioPlaybackCaptureConfiguration.Builder(projection!!)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                    .build()
+                AudioRecord.Builder()
+                    .setAudioPlaybackCaptureConfig(config)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(bufferSize)
+                    .build()
+            } catch (e: Exception) {
+                Log.e("StreamService", "internal audio record failed", e)
+                null
+            }
+        } else {
+            null
+        }
+        if (micRecord == null && internalRecord == null) {
+            updateState { it.copy(error = "Could not start audio capture.") }
             return
         }
-        audioRecord = record
+        if (useInternal && internalRecord == null) {
+            Log.w("StreamService", "internal audio failed — continuing with mic only")
+        }
+        audioRecord = micRecord
+        internalAudioRecord = internalRecord
         audioRunning = true
         val encoder = audioEncoder
         val thread = Thread {
-            val pcm = ByteArray(bufferSize)
+            val frameBytes = 4096
+            val micPcm = ByteArray(frameBytes)
+            val internalPcm = ByteArray(frameBytes)
+            val mixed = ByteArray(frameBytes)
             var samplesRead = 0L
             try {
-                record.startRecording()
+                micRecord?.startRecording()
+                internalRecord?.startRecording()
             } catch (e: Exception) {
-                updateState { it.copy(error = "mic start failed: ${e.message}") }
+                updateState { it.copy(error = "audio start failed: ${e.message}") }
                 return@Thread
             }
             while (audioRunning) {
-                val read = try {
-                    record.read(pcm, 0, pcm.size)
-                } catch (_: Exception) {
-                    break
-                }
-                if (read > 0) {
+                if (micRecord != null && internalRecord != null) {
+                    val micRead = readFully(micRecord, micPcm)
+                    val intRead = readFully(internalRecord, internalPcm)
+                    if (micRead <= 0 || intRead <= 0) break
+                    val n = minOf(micRead, intRead)
+                    mixPcm(micPcm, internalPcm, mixed, n)
+                    val ptsUs = samplesRead * 1_000_000L / sampleRate
+                    samplesRead += n / 2
+                    encoder?.encode(mixed.copyOf(n), ptsUs)
+                } else {
+                    val record = micRecord ?: internalRecord ?: break
+                    val pcm = ByteArray(frameBytes)
+                    val read = readFully(record, pcm)
+                    if (read <= 0) break
                     val ptsUs = samplesRead * 1_000_000L / sampleRate
                     samplesRead += read / 2
-                    val chunk = pcm.copyOf(read)
-                    encoder?.encode(chunk, ptsUs)
+                    encoder?.encode(pcm.copyOf(read), ptsUs)
                 }
             }
         }
         audioThread = thread
         thread.start()
+    }
+
+    private fun readFully(record: AudioRecord, buf: ByteArray): Int {
+        var offset = 0
+        while (offset < buf.size) {
+            val read = try {
+                record.read(buf, offset, buf.size - offset)
+            } catch (_: Exception) {
+                return -1
+            }
+            if (read <= 0) return if (offset == 0) read else offset
+            offset += read
+        }
+        return offset
+    }
+
+    private fun mixPcm(a: ByteArray, b: ByteArray, out: ByteArray, bytes: Int) {
+        var i = 0
+        while (i < bytes) {
+            val sa = (a[i].toInt() and 0xFF) or (a[i + 1].toInt() shl 8)
+            val sb = (b[i].toInt() and 0xFF) or (b[i + 1].toInt() shl 8)
+            var mixed = sa + sb
+            if (mixed > 32767) mixed = 32767
+            if (mixed < -32768) mixed = -32768
+            out[i] = (mixed and 0xFF).toByte()
+            out[i + 1] = (mixed shr 8).toByte()
+            i += 2
+        }
     }
 
     private fun startChatIfEnabled() {
@@ -640,6 +731,15 @@ class StreamService : Service() {
         } catch (_: Exception) {
         }
         audioRecord = null
+        try {
+            internalAudioRecord?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            internalAudioRecord?.release()
+        } catch (_: Exception) {
+        }
+        internalAudioRecord = null
         try {
             audioThread?.join(1000)
         } catch (_: Exception) {
