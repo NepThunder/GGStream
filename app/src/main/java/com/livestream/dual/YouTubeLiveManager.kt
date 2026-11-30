@@ -2,6 +2,7 @@ package com.livestream.dual
 
 import android.content.Context
 import android.util.Log
+import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -94,7 +95,8 @@ object YouTubeLiveManager {
                 body = LiveBroadcastCreateRequest(
                     snippet = BroadcastSnippetCreate(
                         title = title.ifBlank { DEFAULT_TITLE },
-                        description = description.ifBlank { null }
+                        description = description.ifBlank { null },
+                        scheduledStartTime = Instant.now().toString()
                     ),
                     status = BroadcastStatusCreate(privacyStatus = privacyStatus)
                 )
