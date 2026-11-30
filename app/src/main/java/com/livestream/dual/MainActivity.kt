@@ -774,7 +774,10 @@ private fun SlidingOnOffToggle(
                     .fillMaxHeight()
                     .background(AccentRed, RoundedCornerShape(9.dp))
             )
-            Row(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier.weight(1f)
