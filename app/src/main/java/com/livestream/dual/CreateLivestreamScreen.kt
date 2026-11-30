@@ -455,6 +455,7 @@ fun CreateLivestreamScreen(
                         }
                     }
                 }
+            }
             } else {
             Column {
                 Text(
