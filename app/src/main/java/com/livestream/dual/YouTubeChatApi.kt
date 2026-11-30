@@ -234,7 +234,7 @@ interface YouTubeChatService {
 
     @GET("youtube/v3/liveStreams")
     suspend fun listLiveStreams(
-        @Query("part") part: String = "snippet,cdn,contentDetails",
+        @Query("part") part: String = "cdn",
         @Query("id") id: String,
         @Header("Authorization") auth: String
     ): LiveStreamsResponse

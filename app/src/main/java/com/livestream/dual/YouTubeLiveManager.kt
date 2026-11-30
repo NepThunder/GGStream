@@ -189,13 +189,16 @@ object YouTubeLiveManager {
         }
         val auth = "Bearer $token"
         try {
+            val safeTitle = title.ifBlank { DEFAULT_TITLE }.take(100)
+            val safeDescription = description.take(5000)
             val broadcast = YouTubeChatApi.service.insertLiveBroadcast(
                 auth = auth,
                 body = LiveBroadcastCreateRequest(
                     snippet = BroadcastSnippetCreate(
-                        title = title.ifBlank { DEFAULT_TITLE },
-                        description = description.ifBlank { null },
-                        scheduledStartTime = Instant.now().toString()
+                        title = safeTitle,
+                        description = safeDescription.ifBlank { null },
+                        scheduledStartTime = Instant.now()
+                            .plus(5, java.time.temporal.ChronoUnit.MINUTES).toString()
                     ),
                     status = BroadcastStatusCreate(privacyStatus = privacyStatus)
                 )
@@ -205,7 +208,7 @@ object YouTubeLiveManager {
             val stream = YouTubeChatApi.service.insertLiveStream(
                 auth = auth,
                 body = LiveStreamCreateRequest(
-                    snippet = StreamSnippetCreate(title = title.ifBlank { DEFAULT_TITLE })
+                    snippet = StreamSnippetCreate(title = safeTitle)
                 )
             )
             val streamId = stream.id
@@ -232,8 +235,8 @@ object YouTubeLiveManager {
             }
             val saved = SavedBroadcast(
                 id = broadcastId,
-                title = title.ifBlank { DEFAULT_TITLE },
-                description = description,
+                title = safeTitle,
+                description = safeDescription,
                 privacyStatus = privacyStatus,
                 rtmpUrl = rtmpUrl,
                 streamKey = streamKey,
