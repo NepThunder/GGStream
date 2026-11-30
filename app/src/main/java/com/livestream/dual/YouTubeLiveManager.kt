@@ -343,7 +343,11 @@ object YouTubeLiveManager {
                     privacyStatus = response.status?.privacyStatus ?: privacyStatus,
                     liveChatId = response.snippet?.liveChatId ?: broadcast.liveChatId
                 )
-                saveBroadcast(context, updated)
+                // Only the saved (current) livestream is kept locally;
+                // editing another scheduled stream must not replace it.
+                if (getSavedBroadcast(context)?.id == broadcast.id) {
+                    saveBroadcast(context, updated)
+                }
                 Log.i("YouTubeLiveManager", "Livestream updated: ${broadcast.id} (${updated.title})")
             }
             if (thumbnailBytes != null && thumbnailMime != null) {

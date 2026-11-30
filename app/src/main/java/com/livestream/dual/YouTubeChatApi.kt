@@ -20,7 +20,20 @@ data class BroadcastSnippet(
     @SerializedName("title") val title: String? = null,
     @SerializedName("description") val description: String? = null,
     @SerializedName("scheduledStartTime") val scheduledStartTime: String? = null,
-    @SerializedName("liveChatId") val liveChatId: String? = null
+    @SerializedName("liveChatId") val liveChatId: String? = null,
+    @SerializedName("thumbnails") val thumbnails: BroadcastThumbnails? = null
+)
+
+data class BroadcastThumbnails(
+    @SerializedName("default") val default: BroadcastThumbnail? = null,
+    @SerializedName("medium") val medium: BroadcastThumbnail? = null,
+    @SerializedName("high") val high: BroadcastThumbnail? = null
+)
+
+data class BroadcastThumbnail(
+    @SerializedName("url") val url: String? = null,
+    @SerializedName("width") val width: Int? = null,
+    @SerializedName("height") val height: Int? = null
 )
 
 data class BroadcastStatus(
