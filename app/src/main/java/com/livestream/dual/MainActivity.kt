@@ -268,6 +268,12 @@ class MainActivity : ComponentActivity() {
                             onSaved = { broadcast ->
                                 savedBroadcast = broadcast
                                 showLivestreamSetup = false
+                            },
+                            onBroadcastDeleted = { id ->
+                                if (savedBroadcast?.id == id) {
+                                    YouTubeLiveManager.clearBroadcast(this)
+                                    savedBroadcast = null
+                                }
                             }
                         )
                     } else {

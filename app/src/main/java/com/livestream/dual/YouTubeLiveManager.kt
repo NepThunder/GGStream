@@ -371,4 +371,55 @@ object YouTubeLiveManager {
             Result.failure(Exception(e.message ?: "Could not reach YouTube"))
         }
     }
+
+    /**
+     * Deletes a scheduled livestream from YouTube (liveBroadcasts.delete).
+     * YouTube refuses to delete a broadcast that is live or already
+     * finished (403 liveBroadcastDeletionNotAllowed) — that surfaces as
+     * the error. The bound stream is deleted too, best-effort, so it
+     * doesn't linger in the account. If the deleted broadcast was the
+     * saved one, the local saved copy is cleared as well.
+     */
+    suspend fun deleteLivestream(
+        context: Context,
+        broadcast: BroadcastItem
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val token = when (val r = YouTubeAuth.accessToken(context)) {
+            is YouTubeAuth.TokenResult.Ok -> r.token
+            is YouTubeAuth.TokenResult.Error ->
+                return@withContext Result.failure(Exception(r.message))
+        }
+        val auth = "Bearer $token"
+        val broadcastId = broadcast.id
+            ?: return@withContext Result.failure(Exception("This livestream has no id"))
+        try {
+            val response = YouTubeChatApi.service.deleteLiveBroadcast(
+                broadcastId = broadcastId,
+                auth = auth
+            )
+            if (!response.isSuccessful) throw HttpException(response)
+            broadcast.contentDetails?.boundStreamId?.takeIf { it.isNotBlank() }?.let { streamId ->
+                try {
+                    val streamResponse = YouTubeChatApi.service.deleteLiveStream(
+                        id = streamId,
+                        auth = auth
+                    )
+                    if (!streamResponse.isSuccessful) throw HttpException(streamResponse)
+                } catch (e: Exception) {
+                    Log.w("YouTubeLiveManager", "Bound stream delete failed for $streamId", e)
+                }
+            }
+            if (getSavedBroadcast(context)?.id == broadcastId) {
+                clearBroadcast(context)
+            }
+            Log.i("YouTubeLiveManager", "Livestream deleted: $broadcastId")
+            Result.success(Unit)
+        } catch (e: HttpException) {
+            Log.e("YouTubeLiveManager", "Livestream delete failed: HTTP ${e.code()}", e)
+            Result.failure(Exception(ChatManager.youtubeErrorMessage(e)))
+        } catch (e: Exception) {
+            Log.e("YouTubeLiveManager", "Livestream delete failed", e)
+            Result.failure(Exception(e.message ?: "Could not reach YouTube"))
+        }
+    }
 }
