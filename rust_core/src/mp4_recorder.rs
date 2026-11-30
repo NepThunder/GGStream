@@ -1,9 +1,12 @@
 use filmcraft_isobmff::{
-    AvcConfig, Brand, FragmentedWriter, SampleEntry, TrackConfig, WriteSample, WriterOptions,
+    AvcConfig, Brand, FragmentedWriter, HevcConfig, HevcNalArray, SampleEntry, TrackConfig,
+    WriteSample, WriterOptions,
 };
 use std::fs::File;
 
 use crate::flv_muxer;
+use crate::hevc_params;
+use crate::VideoCodec;
 
 /// Video track timescale (90 kHz, the usual video clock). Frame durations in
 /// ms convert to ticks by * 90.
@@ -31,6 +34,7 @@ pub struct RecorderStats {
 /// never the whole file.
 pub struct Mp4Recorder {
     writer: FragmentedWriter<File>,
+    codec: VideoCodec,
     width: u16,
     height: u16,
     fps: u32,
@@ -52,10 +56,18 @@ pub struct Mp4Recorder {
 }
 
 impl Mp4Recorder {
-    pub fn new(file: File, width: u32, height: u32, fps: u32, audio_sample_rate: u32) -> Self {
+    pub fn new(
+        file: File,
+        codec: VideoCodec,
+        width: u32,
+        height: u32,
+        fps: u32,
+        audio_sample_rate: u32,
+    ) -> Self {
         let writer = FragmentedWriter::new(file, WriterOptions::new(Brand::Mp4));
         Mp4Recorder {
             writer,
+            codec,
             width: width as u16,
             height: height as u16,
             fps: fps.max(1),
@@ -83,6 +95,11 @@ impl Mp4Recorder {
         }
     }
 
+    /// Whether this recorder writes HEVC (`hvc1`) rather than H.264 (`avc1`).
+    pub fn is_hevc(&self) -> bool {
+        matches!(self.codec, VideoCodec::HEVC)
+    }
+
     /// Adds the video track from the encoder's SPS/PPS (without start codes).
     /// A failure (for example headers arriving after the first fragment was
     /// flushed) just leaves the recording video-less instead of failing it.
@@ -92,6 +109,62 @@ impl Mp4Recorder {
         }
         let cfg = AvcConfig::new(vec![sps.to_vec()], vec![pps.to_vec()], 4);
         let entry = SampleEntry::avc(cfg, self.width, self.height);
+        if let Ok(index) = self
+            .writer
+            .add_track(TrackConfig::new(entry, VIDEO_TIMESCALE))
+        {
+            self.video_track = Some(index);
+        }
+    }
+
+    /// Adds the video track from the encoder's VPS/SPS/PPS (without start
+    /// codes). The hvcC record is built from the SPS's profile/tier/level,
+    /// chroma and bit-depth fields plus the three parameter sets. A failure
+    /// (for example headers arriving after the first fragment was flushed)
+    /// just leaves the recording video-less instead of failing it.
+    pub fn add_video_track_hevc(&mut self, vps: &[u8], sps: &[u8], pps: &[u8]) {
+        if self.video_track.is_some() || self.error.is_some() {
+            return;
+        }
+        let Some(info) = hevc_params::parse_sps(sps) else {
+            return;
+        };
+        let cfg = HevcConfig {
+            general_profile_space: info.general_profile_space,
+            general_tier_flag: info.general_tier_flag,
+            general_profile_idc: info.general_profile_idc,
+            general_profile_compatibility_flags: info.general_profile_compatibility_flags,
+            general_constraint_indicator_flags: info.general_constraint_indicator_flags,
+            general_level_idc: info.general_level_idc,
+            min_spatial_segmentation_idc: 0,
+            parallelism_type: 0,
+            chroma_format_idc: info.chroma_format_idc,
+            bit_depth_luma: info.bit_depth_luma,
+            bit_depth_chroma: info.bit_depth_chroma,
+            avg_frame_rate: 0,
+            constant_frame_rate: 0,
+            num_temporal_layers: info.num_temporal_layers,
+            temporal_id_nested: false,
+            length_size: 4,
+            arrays: vec![
+                HevcNalArray {
+                    completeness: true,
+                    nal_type: 32,
+                    nalus: vec![vps.to_vec()],
+                },
+                HevcNalArray {
+                    completeness: true,
+                    nal_type: 33,
+                    nalus: vec![sps.to_vec()],
+                },
+                HevcNalArray {
+                    completeness: true,
+                    nal_type: 34,
+                    nalus: vec![pps.to_vec()],
+                },
+            ],
+        };
+        let entry = SampleEntry::hevc(cfg, self.width, self.height);
         if let Ok(index) = self
             .writer
             .add_track(TrackConfig::new(entry, VIDEO_TIMESCALE))
@@ -142,7 +215,11 @@ impl Mp4Recorder {
         let Some(video_track) = self.video_track else {
             return;
         };
-        let Some(avcc) = flv_muxer::avcc_nalus(annex_b) else {
+        let payload = match self.codec {
+            VideoCodec::HEVC => flv_muxer::hvcc_nalus(annex_b),
+            VideoCodec::H264 => flv_muxer::avcc_nalus(annex_b),
+        };
+        let Some(payload) = payload else {
             return;
         };
         if !self.video_started {
@@ -188,7 +265,7 @@ impl Mp4Recorder {
             self.video_first_ts_ms = Some(timestamp_ms);
         }
         self.video_last_ts_ms = Some(timestamp_ms);
-        self.pending_video = Some((avcc.to_vec(), timestamp_ms, composition_time_ms, is_keyframe));
+        self.pending_video = Some((payload.to_vec(), timestamp_ms, composition_time_ms, is_keyframe));
     }
 
     /// Feeds one encoded AAC frame. Each frame is exactly 1024 samples, so its

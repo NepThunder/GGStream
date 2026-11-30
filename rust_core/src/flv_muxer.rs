@@ -82,6 +82,36 @@ pub fn avcc_nalus(annex_b_data: &[u8]) -> Option<Bytes> {
     Some(buf.freeze())
 }
 
+/// Converts Annex-B HEVC output from MediaCodec into HVCC length-prefixed NAL
+/// units (4-byte big-endian lengths, VPS/SPS/PPS filtered out). This is the
+/// sample payload for MP4 `hvc1` samples. HEVC NAL headers are two bytes and
+/// the type lives in bits 1..6 of the first byte: VPS 32, SPS 33, PPS 34.
+pub fn hvcc_nalus(annex_b_data: &[u8]) -> Option<Bytes> {
+    let nalus = split_annex_b_nalus(annex_b_data);
+    if nalus.is_empty() {
+        return None;
+    }
+
+    let slice_nalus: Vec<&[u8]> = nalus
+        .into_iter()
+        .filter(|n| !n.is_empty() && !matches!((n[0] >> 1) & 0x3F, 32 | 33 | 34))
+        .collect();
+
+    if slice_nalus.is_empty() {
+        return None;
+    }
+
+    let payload_bytes: usize = slice_nalus.iter().map(|n| 4 + n.len()).sum();
+    let mut buf = BytesMut::with_capacity(payload_bytes);
+
+    for nalu in slice_nalus {
+        buf.put_u32(nalu.len() as u32);
+        buf.put_slice(nalu);
+    }
+
+    Some(buf.freeze())
+}
+
 /// Strips a 7-byte (no CRC) or 9-byte (CRC) ADTS header from a raw AAC frame if
 /// present; returns the raw AAC payload. The payload is the sample data for both
 /// FLV AAC tags and MP4 `mp4a` samples.

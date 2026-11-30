@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,11 +44,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -100,6 +104,12 @@ class MainActivity : ComponentActivity() {
     private var pendingAudioSource = StreamService.AUDIO_MIC
     private var pendingQuality = StreamService.QUALITY_720P60
     private var pendingBitrateKbps = 8000
+    private var pendingRecResolution = "720p"
+    private var pendingRecFps = 60
+    private var pendingRecBitrateKbps = 8000
+    private var pendingRecCodec = StreamService.REC_CODEC_H265
+    private var pendingRecAudioSource = StreamService.AUDIO_MIC
+    private var pendingRecSaveLocation = "Movies/LiveStream"
 
     private val prefs by lazy { SecurePrefs.prefs(this) }
 
@@ -147,6 +157,53 @@ class MainActivity : ComponentActivity() {
 
     private fun saveAudioSource(source: String) {
         prefs.edit().putString("audio_source", source).apply()
+    }
+
+    private fun savedRecResolution(): String =
+        prefs.getString("rec_resolution", "720p") ?: "720p"
+    private fun savedRecFps(): Int = prefs.getInt("rec_fps", 60)
+    private fun savedRecBitrateKbps(): Int = prefs.getInt("rec_bitrate_kbps", 8000)
+    private fun savedRecCodec(): String =
+        prefs.getString("rec_codec", StreamService.REC_CODEC_H265) ?: StreamService.REC_CODEC_H265
+    private fun savedRecAudioSource(): String {
+        val stored = prefs.getString("rec_audio_source", null)
+        return if (stored == StreamService.AUDIO_INTERNAL ||
+            stored == StreamService.AUDIO_INTERNAL_MIC
+        ) {
+            stored
+        } else {
+            StreamService.AUDIO_MIC
+        }
+    }
+    private fun savedRecSaveLocation(): String =
+        prefs.getString("rec_save_location", "Movies/LiveStream") ?: "Movies/LiveStream"
+
+    private fun saveRecSettings(
+        resolution: String,
+        fps: Int,
+        bitrateKbps: Int,
+        codec: String,
+        audioSource: String,
+        saveLocation: String
+    ) {
+        prefs.edit()
+            .putString("rec_resolution", resolution)
+            .putInt("rec_fps", fps)
+            .putInt("rec_bitrate_kbps", bitrateKbps)
+            .putString("rec_codec", codec)
+            .putString("rec_audio_source", audioSource)
+            .putString("rec_save_location", saveLocation)
+            .apply()
+    }
+
+    private fun openLegalPage(path: String) {
+        CustomTabsIntent.Builder().build()
+            .launchUrl(this, Uri.parse("https://ggstream.netlify.app$path"))
+    }
+
+    private fun cycleTheme() {
+        val next = GGTheme.cycle(this)
+        Toast.makeText(this, "Theme: ${next.displayName}", Toast.LENGTH_SHORT).show()
     }
 
     private fun defaultBitrateKbps(quality: String): Int =
@@ -197,7 +254,7 @@ class MainActivity : ComponentActivity() {
         // S7: only accept the https App Link redirect, delivered as a VIEW intent.
         if (data.scheme != "https") return
         if (intent?.action != Intent.ACTION_VIEW) return
-        if (data.host != "postschedulerapp.netlify.app" || data.path != "/oauth2callback") return
+        if (data.host != "ggstream.netlify.app" || data.path != "/oauth2callback") return
         val error = data.getQueryParameter("error")
         if (error != null) {
             Log.e("YouTubeAuth", "OAuth redirect error: $error")
@@ -263,9 +320,12 @@ class MainActivity : ComponentActivity() {
             if (pendingAction == "record") {
                 startRecordService(
                     source = StreamService.SOURCE_SCREEN,
-                    quality = pendingQuality,
-                    bitrateKbps = pendingBitrateKbps,
-                    audioSource = pendingAudioSource,
+                    resolution = pendingRecResolution,
+                    fps = pendingRecFps,
+                    bitrateKbps = pendingRecBitrateKbps,
+                    codec = pendingRecCodec,
+                    audioSource = pendingRecAudioSource,
+                    saveLocation = pendingRecSaveLocation,
                     resultCode = result.resultCode,
                     resultData = result.data
                 )
@@ -295,6 +355,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        GGTheme.load(this)
         checkPermissions()
         requestPermissionsIfNeeded()
         refreshChatState()
@@ -363,6 +424,18 @@ class MainActivity : ComponentActivity() {
                                 saveAudioSource(source)
                             },
                             onOpenLivestreamSetup = { showLivestreamSetup = true },
+                            onCycleTheme = { cycleTheme() },
+                            onOpenTerms = { openLegalPage("/terms") },
+                            onOpenPrivacy = { openLegalPage("/privacy") },
+                            initialRecResolution = savedRecResolution(),
+                            initialRecFps = savedRecFps(),
+                            initialRecBitrateKbps = savedRecBitrateKbps(),
+                            initialRecCodec = savedRecCodec(),
+                            initialRecAudioSource = savedRecAudioSource(),
+                            initialRecSaveLocation = savedRecSaveLocation(),
+                            onRecSettingsChange = { resolution, fps, bitrateKbps, codec, audioSource, saveLocation ->
+                                saveRecSettings(resolution, fps, bitrateKbps, codec, audioSource, saveLocation)
+                            },
                             onConnectYouTube = { launchWebAuth() },
                             onDisconnectYouTube = {
                                 // S5: revoke server-side, then drop the in-memory
@@ -393,8 +466,8 @@ class MainActivity : ComponentActivity() {
                             onGoLiveYouTube = { source, quality, bitrateKbps, audioSource ->
                                 goLiveYouTube(source, quality, bitrateKbps, audioSource)
                             },
-                            onRecord = { source, quality, bitrateKbps, audioSource ->
-                                beginRecording(source, quality, bitrateKbps, audioSource)
+                            onRecord = { source, resolution, fps, bitrateKbps, codec, audioSource, saveLocation ->
+                                beginRecording(source, resolution, fps, bitrateKbps, codec, audioSource, saveLocation)
                             },
                             onStop = {
                                 val intent = Intent(this, StreamService::class.java).apply {
@@ -496,17 +569,23 @@ class MainActivity : ComponentActivity() {
 
     private fun beginRecording(
         source: String,
-        quality: String,
+        resolution: String,
+        fps: Int,
         bitrateKbps: Int,
-        audioSource: String
+        codec: String,
+        audioSource: String,
+        saveLocation: String
     ) {
         if (recordStarting) return
         recordStarting = true
         pendingAction = "record"
         if (source == StreamService.SOURCE_SCREEN) {
-            pendingQuality = quality
-            pendingBitrateKbps = bitrateKbps
-            pendingAudioSource = audioSource
+            pendingRecResolution = resolution
+            pendingRecFps = fps
+            pendingRecBitrateKbps = bitrateKbps
+            pendingRecCodec = codec
+            pendingRecAudioSource = audioSource
+            pendingRecSaveLocation = saveLocation
             val manager = getSystemService(
                 Context.MEDIA_PROJECTION_SERVICE
             ) as MediaProjectionManager
@@ -514,9 +593,12 @@ class MainActivity : ComponentActivity() {
         } else {
             startRecordService(
                 source = StreamService.SOURCE_CAMERA,
-                quality = quality,
+                resolution = resolution,
+                fps = fps,
                 bitrateKbps = bitrateKbps,
-                audioSource = audioSource
+                codec = codec,
+                audioSource = audioSource,
+                saveLocation = saveLocation
             )
             recordStarting = false
         }
@@ -524,18 +606,24 @@ class MainActivity : ComponentActivity() {
 
     private fun startRecordService(
         source: String,
-        quality: String = StreamService.QUALITY_720P60,
-        bitrateKbps: Int = 0,
+        resolution: String = "720p",
+        fps: Int = 60,
+        bitrateKbps: Int = 8000,
+        codec: String = StreamService.REC_CODEC_H265,
         audioSource: String = StreamService.AUDIO_MIC,
+        saveLocation: String = "Movies/LiveStream",
         resultCode: Int = 0,
         resultData: Intent? = null
     ) {
         val intent = Intent(this, StreamService::class.java).apply {
             action = StreamService.ACTION_RECORD
             putExtra(StreamService.EXTRA_SOURCE, source)
-            putExtra(StreamService.EXTRA_QUALITY, quality)
-            putExtra(StreamService.EXTRA_BITRATE, bitrateKbps)
+            putExtra(StreamService.EXTRA_REC_RESOLUTION, resolution)
+            putExtra(StreamService.EXTRA_REC_FPS, fps)
+            putExtra(StreamService.EXTRA_REC_BITRATE, bitrateKbps)
+            putExtra(StreamService.EXTRA_REC_CODEC, codec)
             putExtra(StreamService.EXTRA_AUDIO_SOURCE, audioSource)
+            putExtra(StreamService.EXTRA_REC_SAVE_LOCATION, saveLocation)
             if (source == StreamService.SOURCE_SCREEN) {
                 putExtra(StreamService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(StreamService.EXTRA_RESULT_DATA, resultData)
@@ -602,7 +690,7 @@ private fun PulsingDot() {
         modifier = Modifier
             .size(10.dp)
             .alpha(alpha)
-            .background(AccentRed, CircleShape)
+            .background(LiveRed, CircleShape)
     )
 }
 
@@ -637,7 +725,7 @@ fun SourceOption(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .background(
-                if (selected) AccentRed else Color.Transparent,
+                if (selected) SegSel else Color.Transparent,
                 RoundedCornerShape(10.dp)
             )
             .clickable(enabled = enabled, onClick = onClick)
@@ -649,7 +737,7 @@ fun SourceOption(
             fontWeight = FontWeight.SemiBold,
             color = when {
                 !enabled -> TextSecondary.copy(alpha = 0.4f)
-                selected -> Color.White
+                selected -> SegSelText
                 else -> TextSecondary
             },
             textAlign = TextAlign.Center
@@ -804,7 +892,7 @@ private fun YouTubeAccountCard(
             Text(
                 text = chatError,
                 fontSize = 13.sp,
-                color = if (chatError.startsWith("Checking")) TextSecondary else AccentRed
+                color = if (chatError.startsWith("Checking")) TextSecondary else LiveRed
             )
         }
     }
@@ -971,6 +1059,16 @@ fun LiveStreamScreen(
     onConnectMethodChange: (String) -> Unit = {},
     onAudioSourceChange: (String) -> Unit = {},
     onOpenLivestreamSetup: () -> Unit = {},
+    onCycleTheme: () -> Unit = {},
+    onOpenTerms: () -> Unit = {},
+    onOpenPrivacy: () -> Unit = {},
+    initialRecResolution: String = "720p",
+    initialRecFps: Int = 60,
+    initialRecBitrateKbps: Int = 8000,
+    initialRecCodec: String = StreamService.REC_CODEC_H265,
+    initialRecAudioSource: String = StreamService.AUDIO_MIC,
+    initialRecSaveLocation: String = "Movies/LiveStream",
+    onRecSettingsChange: (String, Int, Int, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
     onConnectYouTube: () -> Unit = {},
     onDisconnectYouTube: () -> Unit = {},
     onSwitchChannel: () -> Unit = {},
@@ -979,7 +1077,7 @@ fun LiveStreamScreen(
     onRequestPermissions: () -> Unit,
     onStart: (String, String, String, String, Int, String) -> Unit,
     onGoLiveYouTube: (String, String, Int, String) -> Unit = { _, _, _, _ -> },
-    onRecord: (String, String, Int, String) -> Unit = { _, _, _, _ -> },
+    onRecord: (String, String, Int, Int, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
     onStop: () -> Unit
 ) {
     val state by StreamService.state.collectAsState()
@@ -1008,6 +1106,32 @@ fun LiveStreamScreen(
     val liveSource = state.source
     val qualityLabel = if (state.quality == StreamService.QUALITY_1080P30) "1920×1080 @ 30fps" else "1280×720 @ 60fps"
 
+    var mainTab by remember { mutableStateOf("live") }
+    var recResolution by remember { mutableStateOf(initialRecResolution) }
+    var recFps by remember { mutableStateOf(initialRecFps) }
+    var recBitrateMbps by remember { mutableStateOf(initialRecBitrateKbps / 1000) }
+    var recCodec by remember { mutableStateOf(initialRecCodec) }
+    var recAudioSource by remember { mutableStateOf(initialRecAudioSource) }
+    var recSaveLocation by remember { mutableStateOf(initialRecSaveLocation) }
+    var showSaveLocationDialog by remember { mutableStateOf(false) }
+    val effectiveRecAudioSource = if (source == StreamService.SOURCE_CAMERA) {
+        StreamService.AUDIO_MIC
+    } else {
+        recAudioSource
+    }
+    val recBitrateKbps = (recBitrateMbps * 1000).coerceIn(4000, 16000)
+    val recResolutionLabel = when (recResolution) {
+        "1080p" -> "1920×1080"
+        "1440p" -> "2560×1440"
+        "native" -> "Native"
+        else -> "1280×720"
+    }
+    fun persistRecSettings() {
+        onRecSettingsChange(
+            recResolution, recFps, recBitrateKbps, recCodec, recAudioSource, recSaveLocation
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1019,18 +1143,26 @@ fun LiveStreamScreen(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = "Live Stream",
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .background(AccentRed, RoundedCornerShape(10.dp))
+                    .clickable { onCycleTheme() }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "GGStream",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+            }
             Spacer(Modifier.weight(1f))
             if (live) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .background(AccentRed.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
+                        .background(LiveRed.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     PulsingDot()
@@ -1039,14 +1171,14 @@ fun LiveStreamScreen(
                         text = "LIVE",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = AccentRed
+                        color = LiveRed
                     )
                 }
             } else if (recording) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .background(AccentRed.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
+                        .background(LiveRed.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     PulsingDot()
@@ -1055,7 +1187,7 @@ fun LiveStreamScreen(
                         text = "REC",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = AccentRed
+                        color = LiveRed
                     )
                 }
             } else {
@@ -1071,6 +1203,29 @@ fun LiveStreamScreen(
             }
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SegBg, RoundedCornerShape(14.dp))
+                .padding(4.dp)
+        ) {
+            SourceOption(
+                label = "Live stream",
+                selected = mainTab == "live",
+                onClick = { mainTab = "live" },
+                modifier = Modifier.weight(1f),
+                enabled = !recording
+            )
+            SourceOption(
+                label = "Recording",
+                selected = mainTab == "record",
+                onClick = { mainTab = "record" },
+                modifier = Modifier.weight(1f),
+                enabled = !live
+            )
+        }
+
+        if (mainTab == "live") {
         Surface(
             color = CardBg,
             shape = RoundedCornerShape(20.dp),
@@ -1144,7 +1299,7 @@ fun LiveStreamScreen(
                         Text(
                             text = state.youtubeLastError,
                             fontSize = 12.sp,
-                            color = AccentRed
+                            color = LiveRed
                         )
                     }
                 }
@@ -1183,7 +1338,7 @@ fun LiveStreamScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(CardBg, RoundedCornerShape(14.dp))
+                        .background(SegBg, RoundedCornerShape(14.dp))
                         .padding(4.dp)
                 ) {
                     SourceOption(
@@ -1223,7 +1378,7 @@ fun LiveStreamScreen(
                     Text(
                         text = "Below 4 Mbps, fast motion may look blocky.",
                         fontSize = 12.sp,
-                        color = AccentRed
+                        color = LiveRed
                     )
                 } else if (bitrateMbps > 12) {
                     Spacer(Modifier.height(6.dp))
@@ -1249,7 +1404,7 @@ fun LiveStreamScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(CardBg, RoundedCornerShape(14.dp))
+                        .background(SegBg, RoundedCornerShape(14.dp))
                         .padding(4.dp)
                 ) {
                     SourceOption(
@@ -1280,7 +1435,7 @@ fun LiveStreamScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(CardBg, RoundedCornerShape(14.dp))
+                        .background(SegBg, RoundedCornerShape(14.dp))
                         .padding(4.dp)
                 ) {
                     SourceOption(
@@ -1339,7 +1494,7 @@ fun LiveStreamScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(CardBg, RoundedCornerShape(14.dp))
+                        .background(SegBg, RoundedCornerShape(14.dp))
                         .padding(4.dp)
                 ) {
                     SourceOption(
@@ -1626,10 +1781,10 @@ fun LiveStreamScreen(
                 Text(
                     text = goLiveError,
                     fontSize = 13.sp,
-                    color = AccentRed,
+                    color = LiveRed,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(AccentRed.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                        .background(LiveRed.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
                         .padding(12.dp)
                 )
             }
@@ -1658,43 +1813,381 @@ fun LiveStreamScreen(
             }
         }
 
-        if (!live && !recording && permissionsGranted) {
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = { onRecord(source, quality, bitrateKbps, effectiveAudioSource) },
-                enabled = !recordStarting,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = FieldBg,
-                    contentColor = TextPrimary,
-                    disabledContainerColor = FieldBg.copy(alpha = 0.5f),
-                    disabledContentColor = TextPrimary.copy(alpha = 0.6f)
-                ),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
+        }
+
+        if (mainTab == "record") {
+            Surface(
+                color = CardBg,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = if (recordStarting) "Starting…" else "Record",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text(
+                        text = if (recording) "Recording" else "Ready to record",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (recording) {
+                            "Saving to $recSaveLocation" +
+                                (state.recordingFileName?.let { " · $it" } ?: "")
+                        } else {
+                            "Saves a video to $recSaveLocation — no need to go live."
+                        },
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                    if (recording) {
+                        Spacer(Modifier.height(16.dp))
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            StatItem(
+                                label = "Duration",
+                                value = formatDuration(state.recordingDurationMs),
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatItem(
+                                label = "File size",
+                                value = formatBytes(state.recordingBytes),
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatItem(
+                                label = "Source",
+                                value = if (state.source == StreamService.SOURCE_SCREEN) "Screen" else "Camera",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
             }
-            Text(
-                text = "Saves a video to Movies/LiveStream — no need to go live.",
-                fontSize = 13.sp,
-                color = TextSecondary
-            )
+
+            if (!recording) {
+                Column {
+                    Text(
+                        text = "Resolution",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SegBg, RoundedCornerShape(14.dp))
+                            .padding(4.dp)
+                    ) {
+                        SourceOption(
+                            label = "720p",
+                            selected = recResolution == "720p",
+                            onClick = { recResolution = "720p"; persistRecSettings() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SourceOption(
+                            label = "1080p",
+                            selected = recResolution == "1080p",
+                            onClick = { recResolution = "1080p"; persistRecSettings() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SourceOption(
+                            label = "1440p",
+                            selected = recResolution == "1440p",
+                            onClick = { recResolution = "1440p"; persistRecSettings() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SourceOption(
+                            label = "Native",
+                            selected = recResolution == "native",
+                            onClick = { recResolution = "native"; persistRecSettings() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Native records at your phone's screen resolution.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
+            if (!recording) {
+                Column {
+                    Text(
+                        text = "Frame rate",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SegBg, RoundedCornerShape(14.dp))
+                            .padding(4.dp)
+                    ) {
+                        SourceOption(
+                            label = "60 fps",
+                            selected = recFps == 60,
+                            onClick = { recFps = 60; persistRecSettings() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SourceOption(
+                            label = "30 fps",
+                            selected = recFps == 30,
+                            onClick = { recFps = 30; persistRecSettings() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
+            if (!recording) {
+                Column {
+                    Text(
+                        text = "Bitrate",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CardBg, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 4.dp)
+                    ) {
+                        Slider(
+                            value = recBitrateMbps.toFloat(),
+                            onValueChange = { recBitrateMbps = it.toInt() },
+                            onValueChangeFinished = { persistRecSettings() },
+                            valueRange = 4f..16f,
+                            steps = 11,
+                            modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(
+                                thumbColor = AccentRed,
+                                activeTrackColor = AccentRed,
+                                inactiveTrackColor = Border
+                            )
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "$recBitrateMbps Mbps",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AccentText
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
+            if (!recording) {
+                Column {
+                    Text(
+                        text = "Codec",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SegBg, RoundedCornerShape(14.dp))
+                            .padding(4.dp)
+                    ) {
+                        SourceOption(
+                            label = "H.264",
+                            selected = recCodec == StreamService.REC_CODEC_H264,
+                            onClick = { recCodec = StreamService.REC_CODEC_H264; persistRecSettings() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SourceOption(
+                            label = "H.265",
+                            selected = recCodec == StreamService.REC_CODEC_H265,
+                            onClick = { recCodec = StreamService.REC_CODEC_H265; persistRecSettings() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (recCodec == StreamService.REC_CODEC_H265) "For smaller video sizes." else "For better compatibility.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
+            if (!recording) {
+                Column {
+                    Text(
+                        text = "Sound",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SegBg, RoundedCornerShape(14.dp))
+                            .padding(4.dp)
+                    ) {
+                        SourceOption(
+                            label = "Internal + Mic",
+                            selected = effectiveRecAudioSource == StreamService.AUDIO_INTERNAL_MIC,
+                            onClick = {
+                                recAudioSource = StreamService.AUDIO_INTERNAL_MIC
+                                persistRecSettings()
+                            },
+                            modifier = Modifier.weight(1f),
+                            fontSize = 13.sp,
+                            enabled = source == StreamService.SOURCE_SCREEN
+                        )
+                        SourceOption(
+                            label = "Internal only",
+                            selected = effectiveRecAudioSource == StreamService.AUDIO_INTERNAL,
+                            onClick = {
+                                recAudioSource = StreamService.AUDIO_INTERNAL
+                                persistRecSettings()
+                            },
+                            modifier = Modifier.weight(1f),
+                            fontSize = 13.sp,
+                            enabled = source == StreamService.SOURCE_SCREEN
+                        )
+                        SourceOption(
+                            label = "Mic only",
+                            selected = effectiveRecAudioSource == StreamService.AUDIO_MIC,
+                            onClick = {
+                                recAudioSource = StreamService.AUDIO_MIC
+                                persistRecSettings()
+                            },
+                            modifier = Modifier.weight(1f),
+                            fontSize = 13.sp
+                        )
+                    }
+                    if (source == StreamService.SOURCE_CAMERA) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Internal audio needs screen capture.",
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
+            if (!recording) {
+                Column {
+                    Text(
+                        text = "Save to",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CardBg, RoundedCornerShape(14.dp))
+                            .clickable { showSaveLocationDialog = true }
+                            .padding(14.dp)
+                    ) {
+                        Text(
+                            text = recSaveLocation,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Change",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AccentText
+                        )
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
+            if (recording) {
+                Button(
+                    onClick = onStop,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CardBg,
+                        contentColor = LiveRed
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                ) {
+                    Text("Stop recording", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else if (!permissionsGranted) {
+                Button(
+                    onClick = onRequestPermissions,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentRed,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                ) {
+                    Text("Allow camera & microphone", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    text = "Camera and microphone access is needed to record.",
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
+            } else {
+                Button(
+                    onClick = {
+                        onRecord(
+                            source, recResolution, recFps, recBitrateKbps,
+                            recCodec, effectiveRecAudioSource, recSaveLocation
+                        )
+                    },
+                    enabled = !recordStarting,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AccentRed,
+                        contentColor = Color.White,
+                        disabledContainerColor = AccentRedDark.copy(alpha = 0.4f),
+                        disabledContentColor = Color.White.copy(alpha = 0.6f)
+                    ),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                ) {
+                    Text(
+                        text = if (recordStarting) "Starting…" else "Record",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
 
         state.error?.let { error ->
             Text(
                 text = error,
                 fontSize = 13.sp,
-                color = AccentRed,
+                color = LiveRed,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(AccentRed.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                    .background(LiveRed.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
                     .padding(12.dp)
             )
         }
@@ -1712,12 +2205,72 @@ fun LiveStreamScreen(
             )
         }
 
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "YouTube · ${if (quality == StreamService.QUALITY_1080P30) "1920×1080 @ 30fps" else "1280×720 @ 60fps"} · ${bitrateKbps / 1000} Mbps · Audio 160 kbps, 44.1 kHz",
-            fontSize = 12.sp,
-            color = TextSecondary.copy(alpha = 0.7f)
-        )
+        Spacer(Modifier.height(24.dp))
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Terms of Service",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = AccentText,
+                modifier = Modifier.clickable { onOpenTerms() }
+            )
+            Text(
+                text = "  ·  ",
+                fontSize = 13.sp,
+                color = TextSecondary
+            )
+            Text(
+                text = "Privacy Policy",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = AccentText,
+                modifier = Modifier.clickable { onOpenPrivacy() }
+            )
+        }
+
+        if (showSaveLocationDialog) {
+            AlertDialog(
+                onDismissRequest = { showSaveLocationDialog = false },
+                title = {
+                    Text(
+                        text = "Save recordings to",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                },
+                text = {
+                    Column {
+                        listOf("Movies/LiveStream", "Movies/GGStream", "DCIM/GGStream").forEach { location ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        recSaveLocation = location
+                                        persistRecSettings()
+                                        showSaveLocationDialog = false
+                                    }
+                                    .padding(vertical = 10.dp)
+                            ) {
+                                ConnectMethodRadio(selected = recSaveLocation == location)
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = location,
+                                    fontSize = 15.sp,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {},
+                containerColor = CardBg
+            )
+        }
     }
 }
 
