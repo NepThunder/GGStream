@@ -606,6 +606,24 @@ fun CreateLivestreamScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+                // Clears the picked thumbnail. In change mode the stream's
+                // current thumbnail shows again; in create mode nothing is
+                // uploaded and YouTube picks a frame. (YouTube's API has no
+                // way to delete a thumbnail already on YouTube — that can
+                // only be done in YouTube Studio.)
+                if (thumbnailUri != null) {
+                    TextButton(
+                        onClick = { thumbnailUri = null },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Remove thumbnail",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextSecondary
+                        )
+                    }
+                }
                 Text(
                     text = if (currentThumbUrl != null) {
                         "JPG or PNG, under 50 MB. Leave it to keep the current thumbnail."
