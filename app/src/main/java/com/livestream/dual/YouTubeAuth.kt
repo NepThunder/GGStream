@@ -16,7 +16,6 @@ object YouTubeAuth {
     const val REDIRECT_URI = "https://postschedulerapp.netlify.app/oauth2callback"
     private const val AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 
-    private const val PREFS = "stream_prefs"
     private const val KEY_ACCESS_TOKEN = "yt_access_token"
     private const val KEY_REFRESH_TOKEN = "yt_refresh_token"
     private const val KEY_TOKEN_EXPIRY = "yt_token_expiry"
@@ -66,32 +65,38 @@ object YouTubeAuth {
             .build()
 
     fun saveAuthRequest(context: Context, verifier: String, state: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        SecurePrefs.prefs(context).edit()
             .putString(KEY_CODE_VERIFIER, verifier)
             .putString(KEY_OAUTH_STATE, state)
             .apply()
     }
 
     fun peekAuthRequest(context: Context): Pair<String?, String?> {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = SecurePrefs.prefs(context)
         return prefs.getString(KEY_CODE_VERIFIER, null) to
             prefs.getString(KEY_OAUTH_STATE, null)
     }
 
     fun clearAuthRequest(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        SecurePrefs.prefs(context).edit()
             .remove(KEY_CODE_VERIFIER).remove(KEY_OAUTH_STATE).apply()
     }
 
     private const val KEY_LAST_CODE = "yt_last_code"
 
     fun lastHandledCode(context: Context): String? =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        SecurePrefs.prefs(context)
             .getString(KEY_LAST_CODE, null)
 
     fun markCodeHandled(context: Context, code: String) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        SecurePrefs.prefs(context).edit()
             .putString(KEY_LAST_CODE, code).apply()
+    }
+
+    // S12: a failed exchange must not burn the code — clear the mark so the
+    // redirect can be retried instead of forcing a full re-login.
+    fun clearLastHandledCode(context: Context) {
+        SecurePrefs.prefs(context).edit().remove(KEY_LAST_CODE).apply()
     }
 
     suspend fun exchangeCode(context: Context, code: String, verifier: String): Boolean =
@@ -118,8 +123,8 @@ object YouTubeAuth {
                 Log.d("YouTubeAuth", "Token exchange succeeded (refresh token present: ${resp.refreshToken != null})")
                 true
             } catch (e: retrofit2.HttpException) {
-                val body = try { e.response()?.errorBody()?.string() } catch (_: Exception) { null }
-                Log.e("YouTubeAuth", "Token exchange failed HTTP ${e.code()}: $body")
+                // S11: log only the status code, never the response body.
+                Log.e("YouTubeAuth", "Token exchange failed HTTP ${e.code()}")
                 false
             } catch (e: Exception) {
                 Log.e("YouTubeAuth", "Token exchange failed", e)
@@ -133,7 +138,7 @@ object YouTubeAuth {
         refreshToken: String?,
         expiresInSec: Long
     ) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = SecurePrefs.prefs(context)
         val edit = prefs.edit()
             .putString(KEY_ACCESS_TOKEN, accessToken)
             .putLong(KEY_TOKEN_EXPIRY, System.currentTimeMillis() + expiresInSec * 1000)
@@ -142,7 +147,7 @@ object YouTubeAuth {
     }
 
     suspend fun accessToken(context: Context): TokenResult = withContext(Dispatchers.IO) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = SecurePrefs.prefs(context)
         val access = prefs.getString(KEY_ACCESS_TOKEN, null)
         val expiry = prefs.getLong(KEY_TOKEN_EXPIRY, 0)
         if (access != null && System.currentTimeMillis() < expiry - 60_000) {
@@ -152,7 +157,7 @@ object YouTubeAuth {
     }
 
     private suspend fun refreshAccessToken(context: Context): TokenResult {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = SecurePrefs.prefs(context)
         val refresh = prefs.getString(KEY_REFRESH_TOKEN, null)
             ?: return TokenResult.Error("Not signed in to YouTube")
         return try {
@@ -181,11 +186,11 @@ object YouTubeAuth {
     }
 
     fun isSignedIn(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        SecurePrefs.prefs(context)
             .getString(KEY_REFRESH_TOKEN, null) != null
 
     fun signOut(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        SecurePrefs.prefs(context).edit()
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
             .remove(KEY_TOKEN_EXPIRY)
@@ -194,8 +199,27 @@ object YouTubeAuth {
             .apply()
     }
 
+    /**
+     * S5: sign-out must revoke server-side. A local delete alone leaves the
+     * refresh token valid indefinitely. Best-effort: a revoke failure
+     * (offline, already revoked) still clears local state below.
+     */
+    suspend fun revokeAndSignOut(context: Context) = withContext(Dispatchers.IO) {
+        val prefs = SecurePrefs.prefs(context)
+        val refresh = prefs.getString(KEY_REFRESH_TOKEN, null)
+        val access = prefs.getString(KEY_ACCESS_TOKEN, null)
+        for (token in listOfNotNull(refresh, access)) {
+            try {
+                YouTubeOAuthApi.service.revokeToken(token)
+            } catch (_: Exception) {
+                // Best-effort; local state is cleared below regardless.
+            }
+        }
+        signOut(context)
+    }
+
     fun clearToken(context: Context, token: String) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = SecurePrefs.prefs(context)
         if (prefs.getString(KEY_ACCESS_TOKEN, null) == token) {
             prefs.edit().remove(KEY_ACCESS_TOKEN).remove(KEY_TOKEN_EXPIRY).apply()
         }

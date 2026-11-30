@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
     private var pendingQuality = StreamService.QUALITY_720P60
     private var pendingBitrateKbps = 8000
 
-    private val prefs by lazy { getSharedPreferences("stream_prefs", MODE_PRIVATE) }
+    private val prefs by lazy { SecurePrefs.prefs(this) }
 
     private fun savedStreamKey(): String = prefs.getString("youtube_key", "") ?: ""
     private fun savedQuality(): String =
@@ -156,6 +156,9 @@ class MainActivity : ComponentActivity() {
 
     private fun handleOAuthRedirect(intent: Intent?) {
         val data = intent?.data ?: return
+        // S7: only accept the https App Link redirect, delivered as a VIEW intent.
+        if (data.scheme != "https") return
+        if (intent?.action != Intent.ACTION_VIEW) return
         if (data.host != "postschedulerapp.netlify.app" || data.path != "/oauth2callback") return
         val error = data.getQueryParameter("error")
         if (error != null) {
@@ -171,11 +174,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (returnedState != savedState) {
-            Log.e(
-                "YouTubeAuth",
-                "OAuth state mismatch — ignoring redirect " +
-                    "(returned=${returnedState?.take(6)}, saved=${savedState.take(6)})"
-            )
+            // S11: never log any part of the state value.
+            Log.e("YouTubeAuth", "OAuth state mismatch — ignoring redirect")
             return
         }
         if (YouTubeAuth.lastHandledCode(this) == code) {
@@ -190,6 +190,8 @@ class MainActivity : ComponentActivity() {
             if (YouTubeAuth.exchangeCode(this@MainActivity, code, verifier)) {
                 chatError = ChatManager.verifyAccess(this@MainActivity)
             } else {
+                // S12: clear the handled mark so a retry can reuse the code.
+                YouTubeAuth.clearLastHandledCode(this@MainActivity)
                 chatError = "YouTube sign-in failed — please try again."
             }
             refreshChatState()
@@ -295,11 +297,16 @@ class MainActivity : ComponentActivity() {
                             },
                             onConnectYouTube = { launchWebAuth() },
                             onDisconnectYouTube = {
-                                YouTubeAuth.signOut(this)
-                                ChatManager.clearChannel()
-                                chatError = null
-                                ytChannel = null
-                                refreshChatState()
+                                // S5: revoke server-side, then drop the in-memory
+                                // token and stop the chat poll loop.
+                                lifecycleScope.launch {
+                                    YouTubeAuth.revokeAndSignOut(this@MainActivity)
+                                    ChatManager.stop()
+                                    ChatManager.clearChannel()
+                                    chatError = null
+                                    ytChannel = null
+                                    refreshChatState()
+                                }
                             },
                             onSwitchChannel = { launchWebAuth() },
                             onAllowOverlay = { openOverlaySettings() },
@@ -338,8 +345,10 @@ class MainActivity : ComponentActivity() {
         quality: String,
         bitrateKbps: Int
     ) {
+        // S1: never start a stream over cleartext RTMP for a YouTube host.
+        val secureUrl = YouTubeLiveManager.toRtmps(youtubeUrl)
         if (source == StreamService.SOURCE_SCREEN) {
-            pendingYoutubeUrl = youtubeUrl
+            pendingYoutubeUrl = secureUrl
             pendingYoutubeKey = youtubeKey
             pendingQuality = quality
             pendingBitrateKbps = bitrateKbps
@@ -349,7 +358,7 @@ class MainActivity : ComponentActivity() {
             screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
         } else {
             startStreamService(
-                youtubeUrl = youtubeUrl,
+                youtubeUrl = secureUrl,
                 youtubeKey = youtubeKey,
                 source = StreamService.SOURCE_CAMERA,
                 quality = quality,
@@ -740,7 +749,7 @@ fun LiveStreamScreen(
     onStop: () -> Unit
 ) {
     val state by StreamService.state.collectAsState()
-    var youtubeUrl by remember { mutableStateOf("rtmp://a.rtmp.youtube.com/live2") }
+    var youtubeUrl by remember { mutableStateOf("rtmps://a.rtmps.youtube.com/live2") }
     var youtubeKey by remember { mutableStateOf(initialYoutubeKey) }
     var source by remember { mutableStateOf(StreamService.SOURCE_SCREEN) }
     var quality by remember { mutableStateOf(initialQuality) }
@@ -1106,7 +1115,7 @@ fun LiveStreamScreen(
                 value = youtubeUrl,
                 onValueChange = { youtubeUrl = it },
                 label = "YouTube RTMP URL",
-                placeholder = "rtmp://a.rtmp.youtube.com/live2"
+                placeholder = "rtmps://a.rtmps.youtube.com/live2"
             )
             StreamField(
                 value = youtubeKey,

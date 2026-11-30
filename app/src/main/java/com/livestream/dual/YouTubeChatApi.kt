@@ -1,6 +1,8 @@
 package com.livestream.dual
 
 import com.google.gson.annotations.SerializedName
+import okhttp3.ResponseBody
+import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
@@ -204,6 +206,14 @@ interface YouTubeOAuthService {
         @Field("client_secret") clientSecret: String,
         @Field("grant_type") grantType: String = "refresh_token"
     ): TokenResponse
+
+    // S5: https://oauth2.googleapis.com/revoke — 200 with an empty body on
+    // success. Raw ResponseBody so the empty body is never JSON-parsed.
+    @FormUrlEncoded
+    @POST("revoke")
+    suspend fun revokeToken(
+        @Field("token") token: String
+    ): Response<ResponseBody>
 }
 
 object YouTubeOAuthApi {
