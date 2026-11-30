@@ -32,14 +32,15 @@ class ChatOverlayLogicTest {
         // The input sits at the overlay bottom (280 + 1610 = 1890), below the
         // keyboard top (1624). Pan up so the bottom is just above the keyboard:
         // 1624 - 28 - 1610 = -14. The height stays 1610.
-        assertEquals(-14, computePanY(1624, 2772, 1610, 280, density))
+        assertEquals(-14, computePanY(1624, 2772, 1610, 280, 280, density, true))
     }
 
     @Test
     fun panPortraitKeyboardClosedReturnsToRest() {
         // Log 19:17:52: visibleBottom=2618, keyboardH=154 (nav bar, not a keyboard).
-        // The keyboard is closed, so the overlay slides back down to its rest Y.
-        assertEquals(280, computePanY(2618, 2772, 1610, 280, density))
+        // The keyboard is closed AND the input has lost focus, so the overlay
+        // slides back down to its rest Y.
+        assertEquals(280, computePanY(2618, 2772, 1610, 280, -14, density, false))
     }
 
     @Test
@@ -48,33 +49,53 @@ class ChatOverlayLogicTest {
         // Pan up so the input clears the keyboard: 428 - 28 - 903 = -503. The
         // top of the overlay goes off-screen; the input and recent messages
         // stay visible. The height stays 903.
-        assertEquals(-503, computePanY(428, 1240, 903, 280, density))
+        assertEquals(-503, computePanY(428, 1240, 903, 280, 280, density, true))
     }
 
     @Test
     fun panLandscapeKeyboardClosedReturnsToRest() {
-        assertEquals(280, computePanY(1240, 1240, 903, 280, density))
+        assertEquals(280, computePanY(1240, 1240, 903, 280, -503, density, false))
     }
 
     @Test
     fun panAlreadyFitsDoesNotMove() {
         // A short overlay (400px) at y=0 already fits above the keyboard
         // (428 - 28 - 400 = 0, which is not above the rest Y of 0).
-        assertEquals(0, computePanY(428, 1240, 400, 0, density))
+        assertEquals(0, computePanY(428, 1240, 400, 0, 0, density, true))
     }
 
     @Test
     fun panDraggedDownKeyboardOpenPansBackUp() {
         // The user dragged the overlay down to y=500 while the keyboard is open.
         // It must pan back up to -503 so the input stays above the keyboard.
-        assertEquals(-503, computePanY(428, 1240, 903, 500, density))
+        assertEquals(-503, computePanY(428, 1240, 903, 500, 500, density, true))
     }
 
     @Test
     fun panKeyboardExactlyAtThresholdDoesNotMove() {
         // keyboardH = 2772 - 2422 = 350px = exactly 100dp. The pan only applies
         // when keyboardH is STRICTLY above 100dp, so at exactly 100dp it stays.
-        assertEquals(280, computePanY(2422, 2772, 1610, 280, density))
+        assertEquals(280, computePanY(2422, 2772, 1610, 280, 280, density, true))
+    }
+
+    @Test
+    fun panLandscapeTransientClosedReadingWhileTypingStaysPut() {
+        // The screenshot bug (test-build-69, 2026-11-30): in landscape the
+        // overlay is panned to -503 while the user types, but the visible frame
+        // briefly reports the full screen (visibleBottom=1240, keyboardH=0)
+        // mid-animation even though the keyboard is open. While the input
+        // still has focus, that "closed" reading is a flicker, not a real
+        // keyboard close — the overlay must STAY at -503 so the input stays
+        // above the keyboard, not slide back down to 280 (where the keyboard
+        // covers the input and only the keyboard's Done check is visible).
+        assertEquals(-503, computePanY(1240, 1240, 903, 280, -503, density, true))
+    }
+
+    @Test
+    fun panPortraitTransientClosedReadingWhileTypingStaysPut() {
+        // Same flicker guard in portrait: panned to -14, transient full-screen
+        // reading, input still focused — stay at -14.
+        assertEquals(-14, computePanY(2618, 2772, 1610, 280, -14, density, true))
     }
 
     @Test

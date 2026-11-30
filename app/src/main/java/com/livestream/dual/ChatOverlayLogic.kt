@@ -20,14 +20,21 @@ fun computeFullHeightPx(screenHeightPx: Int, density: Float): Int {
  * 100dp), the overlay's bottom should sit just above the keyboard top, so
  * newY = visibleBottom - margin - overlayHeight. If that is below restY
  * (the overlay already fits above the keyboard), stay at restY. If the
- * keyboard is closed, return restY.
+ * keyboard reads as closed, return restY — UNLESS the input still has focus.
+ * While the user is typing, a "closed" reading is a transient flicker during
+ * the keyboard animation (the visible frame briefly reports the full screen
+ * even though the keyboard is open), so the overlay must STAY at its current
+ * Y instead of sliding back down. It only slides back to restY once the
+ * input loses focus, when the keyboard is genuinely closing.
  */
 fun computePanY(
     visibleBottom: Int,
     screenH: Int,
     overlayHeight: Int,
     restY: Int,
-    density: Float
+    currentY: Int,
+    density: Float,
+    inputHasFocus: Boolean
 ): Int {
     val margin = (8 * density).toInt()
     val keyboardH = screenH - visibleBottom
@@ -35,6 +42,7 @@ fun computePanY(
         val pannedY = visibleBottom - margin - overlayHeight
         return minOf(pannedY, restY)
     }
+    if (inputHasFocus) return currentY
     return restY
 }
 
