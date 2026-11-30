@@ -1,4 +1,4 @@
-package com.livestream.dual
+package com.ggstream
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

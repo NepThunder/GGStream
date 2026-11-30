@@ -1,4 +1,4 @@
-package com.livestream.dual
+package com.ggstream
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -85,11 +85,11 @@ data class StreamUiState(
 
 class StreamService : Service() {
     companion object {
-        const val ACTION_START = "com.livestream.dual.ACTION_START"
-        const val ACTION_RECORD = "com.livestream.dual.ACTION_RECORD"
-        const val ACTION_STOP = "com.livestream.dual.ACTION_STOP"
-        const val ACTION_SHOW_CHAT = "com.livestream.dual.ACTION_SHOW_CHAT"
-        const val ACTION_SET_CHAT_ENABLED = "com.livestream.dual.ACTION_SET_CHAT_ENABLED"
+        const val ACTION_START = "com.ggstream.ACTION_START"
+        const val ACTION_RECORD = "com.ggstream.ACTION_RECORD"
+        const val ACTION_STOP = "com.ggstream.ACTION_STOP"
+        const val ACTION_SHOW_CHAT = "com.ggstream.ACTION_SHOW_CHAT"
+        const val ACTION_SET_CHAT_ENABLED = "com.ggstream.ACTION_SET_CHAT_ENABLED"
         const val EXTRA_CHAT_ENABLED = "chat_enabled"
         const val EXTRA_YOUTUBE_URL = "youtube_url"
         const val EXTRA_YOUTUBE_KEY = "youtube_key"

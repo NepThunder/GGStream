@@ -1,4 +1,4 @@
-package com.livestream.dual
+package com.ggstream
 
 import android.content.Context
 import androidx.compose.material3.ColorScheme

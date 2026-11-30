@@ -1,4 +1,4 @@
-package com.livestream.dual
+package com.ggstream
 
 import android.content.Context
 import android.hardware.camera2.CameraCaptureSession

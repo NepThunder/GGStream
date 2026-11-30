@@ -1,4 +1,4 @@
-package com.livestream.dual
+package com.ggstream
 
 import com.google.gson.annotations.SerializedName
 import okhttp3.ResponseBody
