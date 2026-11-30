@@ -259,7 +259,7 @@ fun CreateLivestreamScreen(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it },
+                    onValueChange = { title = it.take(100) },
                     placeholder = { Text("Live stream", color = TextSecondary.copy(alpha = 0.6f)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -286,7 +286,7 @@ fun CreateLivestreamScreen(
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
                     value = description,
-                    onValueChange = { description = it },
+                    onValueChange = { description = it.take(5000) },
                     placeholder = { Text("Say something about the stream", color = TextSecondary.copy(alpha = 0.6f)) },
                     minLines = 3,
                     maxLines = 6,
@@ -375,7 +375,7 @@ fun CreateLivestreamScreen(
                     )
                 }
                 Text(
-                    text = "JPG or PNG, under 2 MB. If you skip it, YouTube picks a frame from the stream.",
+                    text = "JPG or PNG, under 50 MB. If you skip it, YouTube picks a frame from the stream.",
                     fontSize = 12.sp,
                     color = TextSecondary
                 )
@@ -408,8 +408,8 @@ fun CreateLivestreamScreen(
                                 creating = false
                                 return@launch
                             }
-                            if (bytes.size > 2 * 1024 * 1024) {
-                                error = "Thumbnail must be under 2 MB."
+                            if (bytes.size > 50 * 1024 * 1024) {
+                                error = "Thumbnail must be under 50 MB."
                                 creating = false
                                 return@launch
                             }
