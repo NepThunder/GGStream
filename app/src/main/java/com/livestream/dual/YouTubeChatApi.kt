@@ -41,7 +41,8 @@ data class LiveBroadcastsResponse(
 
 data class BroadcastSnippetCreate(
     @SerializedName("title") val title: String,
-    @SerializedName("description") val description: String? = null
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("scheduledStartTime") val scheduledStartTime: String? = null
 )
 
 data class BroadcastStatusCreate(
