@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,16 +55,25 @@ fun CreateLivestreamScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Keyed on the saved broadcast id, so the form resets when the current
-    // livestream is deleted and a fresh one is being created.
-    var title by remember(savedBroadcast?.id) { mutableStateOf(savedBroadcast?.title ?: "") }
-    var description by remember(savedBroadcast?.id) {
-        mutableStateOf(savedBroadcast?.description ?: "")
+    // Tabs: 0 = Scheduled list, 1 = form. The form is empty (create mode)
+    // until Change is tapped on a stream, which loads that stream's
+    // details into it and renames the tab to "Change details".
+    var selectedTab by remember { mutableStateOf(0) }
+    var editingBroadcast by remember { mutableStateOf<BroadcastItem?>(null) }
+    // Keyed on the edited stream, so the form loads its details when
+    // Change is tapped and resets to empty for a new livestream.
+    var title by remember(editingBroadcast?.id) {
+        mutableStateOf(editingBroadcast?.snippet?.title ?: "")
     }
-    var privacy by remember(savedBroadcast?.id) {
-        mutableStateOf(savedBroadcast?.privacyStatus ?: YouTubeLiveManager.PRIVACY_PUBLIC)
+    var description by remember(editingBroadcast?.id) {
+        mutableStateOf(editingBroadcast?.snippet?.description ?: "")
     }
-    var thumbnailUri by remember(savedBroadcast?.id) { mutableStateOf<Uri?>(null) }
+    var privacy by remember(editingBroadcast?.id) {
+        mutableStateOf(
+            editingBroadcast?.status?.privacyStatus ?: YouTubeLiveManager.PRIVACY_PUBLIC
+        )
+    }
+    var thumbnailUri by remember(editingBroadcast?.id) { mutableStateOf<Uri?>(null) }
     var creating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -108,9 +116,20 @@ fun CreateLivestreamScreen(
         return bytes to mime
     }
 
-    // Primary button: updates the saved livestream, or creates one when
-    // there is none. The secondary button always creates a new one.
-    fun submit(createNew: Boolean) {
+    // Tapping the form tab always opens a fresh create form — no stream
+    // is loaded into it until Change is tapped on a stream.
+    fun selectTab(tab: Int) {
+        if (tab == 1 && selectedTab != 1) {
+            editingBroadcast = null
+        }
+        selectedTab = tab
+    }
+
+    // Bottom button of the form tab. Create mode (editingBroadcast == null)
+    // creates a new livestream and makes it the current one. Change mode
+    // updates the edited stream: if it is the current one the screen
+    // closes with it saved; any other stream just updates in the list.
+    fun submit() {
         if (creating) return
         creating = true
         error = null
@@ -121,10 +140,26 @@ fun CreateLivestreamScreen(
                 return@launch
             }
             val (thumbBytes, thumbMime) = thumb
-            val result = if (!createNew && savedBroadcast != null) {
+            val editing = editingBroadcast
+            val result = if (editing != null && editing.id != null) {
+                val base = if (editing.id == savedBroadcast?.id) {
+                    savedBroadcast!!
+                } else {
+                    SavedBroadcast(
+                        id = editing.id,
+                        title = editing.snippet?.title?.ifBlank { null }
+                            ?: YouTubeLiveManager.DEFAULT_TITLE,
+                        description = editing.snippet?.description ?: "",
+                        privacyStatus = editing.status?.privacyStatus
+                            ?: YouTubeLiveManager.PRIVACY_PUBLIC,
+                        rtmpUrl = "",
+                        streamKey = "",
+                        liveChatId = editing.snippet?.liveChatId
+                    )
+                }
                 YouTubeLiveManager.updateLivestream(
                     context = context,
-                    broadcast = savedBroadcast,
+                    broadcast = base,
                     title = title,
                     description = description,
                     privacyStatus = privacy,
@@ -142,9 +177,35 @@ fun CreateLivestreamScreen(
                 )
             }
             creating = false
-            result.onSuccess { onSaved(it) }
+            result.onSuccess { updated ->
+                if (editing != null) {
+                    if (editing.id == savedBroadcast?.id) {
+                        onSaved(updated)
+                    } else {
+                        broadcasts = broadcasts?.map { item ->
+                            if (item.id == updated.id) {
+                                item.copy(
+                                    snippet = item.snippet?.copy(
+                                        title = updated.title,
+                                        description = updated.description
+                                    ),
+                                    status = item.status?.copy(
+                                        privacyStatus = updated.privacyStatus
+                                    )
+                                )
+                            } else {
+                                item
+                            }
+                        }
+                        editingBroadcast = null
+                        selectedTab = 0
+                    }
+                } else {
+                    onSaved(updated)
+                }
+            }
             result.onFailure {
-                error = it.message ?: if (!createNew && savedBroadcast != null) {
+                error = it.message ?: if (editing != null) {
                     "Could not update the livestream."
                 } else {
                     "Could not create the livestream."
@@ -175,7 +236,7 @@ fun CreateLivestreamScreen(
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = if (savedBroadcast == null) "Create livestream" else "Livestream",
+                    text = "Livestream",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary
@@ -183,37 +244,51 @@ fun CreateLivestreamScreen(
                 Spacer(Modifier.width(64.dp))
             }
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(CardBg, RoundedCornerShape(14.dp))
+                    .padding(4.dp)
+            ) {
+                SourceOption(
+                    label = "Scheduled",
+                    selected = selectedTab == 0,
+                    onClick = { selectTab(0) },
+                    modifier = Modifier.weight(1f)
+                )
+                SourceOption(
+                    label = if (editingBroadcast == null) "Create new" else "Change details",
+                    selected = selectedTab == 1,
+                    onClick = { selectTab(1) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (error != null) {
+                Text(
+                    text = error!!,
+                    fontSize = 13.sp,
+                    color = AccentRed,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(AccentRed.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                )
+            }
+
+            if (selectedTab == 0) {
             Surface(
                 color = CardBg,
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Scheduled Livestreams",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        // Same segmented look as the YouTube/RTMP toggle:
-                        // CardBg container with a red selected option.
-                        Box(
-                            modifier = Modifier
-                                .background(CardBg, RoundedCornerShape(14.dp))
-                                .padding(4.dp)
-                        ) {
-                            SourceOption(
-                                label = if (creating) "Creating…" else "Create new",
-                                selected = true,
-                                onClick = { submit(createNew = true) }
-                            )
-                        }
-                    }
+                    Text(
+                        text = "Scheduled Livestreams",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Pick one to go live on it.",
@@ -254,61 +329,64 @@ fun CreateLivestreamScreen(
                                         .fillMaxWidth()
                                         .padding(vertical = 2.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(10.dp)
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = item.snippet?.title?.ifBlank { null }
-                                                    ?: "Live stream",
-                                                fontSize = 15.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = TextPrimary,
-                                                maxLines = 1
-                                            )
-                                            val scheduled = item.snippet?.scheduledStartTime
-                                            if (scheduled != null) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = formatScheduledTime(scheduled),
+                                                    text = item.snippet?.title?.ifBlank { null }
+                                                        ?: "Live stream",
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = TextPrimary,
+                                                    maxLines = 1
+                                                )
+                                                val scheduled = item.snippet?.scheduledStartTime
+                                                if (scheduled != null) {
+                                                    Text(
+                                                        text = formatScheduledTime(scheduled),
+                                                        fontSize = 12.sp,
+                                                        color = TextSecondary
+                                                    )
+                                                }
+                                                Text(
+                                                    text = listOfNotNull(
+                                                        when (item.status?.lifeCycleStatus) {
+                                                            "live", "liveStarting" -> "Live now"
+                                                            "created" -> "Scheduled"
+                                                            else -> item.status?.lifeCycleStatus
+                                                        },
+                                                        when (item.status?.privacyStatus) {
+                                                            YouTubeLiveManager.PRIVACY_PUBLIC -> "Public"
+                                                            YouTubeLiveManager.PRIVACY_UNLISTED -> "Unlisted"
+                                                            YouTubeLiveManager.PRIVACY_PRIVATE -> "Private"
+                                                            else -> null
+                                                        }
+                                                    ).joinToString(" · "),
                                                     fontSize = 12.sp,
                                                     color = TextSecondary
                                                 )
                                             }
-                                            Text(
-                                                text = listOfNotNull(
-                                                    when (item.status?.lifeCycleStatus) {
-                                                        "live", "liveStarting" -> "Live now"
-                                                        "created" -> "Scheduled"
-                                                        else -> item.status?.lifeCycleStatus
-                                                    },
-                                                    when (item.status?.privacyStatus) {
-                                                        YouTubeLiveManager.PRIVACY_PUBLIC -> "Public"
-                                                        YouTubeLiveManager.PRIVACY_UNLISTED -> "Unlisted"
-                                                        YouTubeLiveManager.PRIVACY_PRIVATE -> "Private"
-                                                        else -> null
-                                                    }
-                                                ).joinToString(" · "),
-                                                fontSize = 12.sp,
-                                                color = TextSecondary
-                                            )
+                                            // "Current" takes the place the
+                                            // Use this / Delete buttons used to sit.
+                                            if (isCurrent) {
+                                                Text(
+                                                    text = "Current",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = AccentRed
+                                                )
+                                            }
                                         }
-                                        Spacer(Modifier.width(8.dp))
-                                        when {
-                                            isCurrent -> Text(
-                                                text = "Current",
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = AccentRed
-                                            )
-                                            isSelecting -> Text(
-                                                text = "Loading…",
-                                                fontSize = 13.sp,
-                                                color = TextSecondary
-                                            )
-                                            else -> TextButton(
+                                        Spacer(Modifier.height(6.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            TextButton(
                                                 onClick = {
                                                     selectingId = item.id
                                                     error = null
@@ -324,29 +402,46 @@ fun CreateLivestreamScreen(
                                                                 ?: "Could not use this livestream."
                                                         }
                                                     }
-                                                }
+                                                },
+                                                enabled = !isCurrent && !isSelecting
                                             ) {
                                                 Text(
-                                                    text = "Use this",
+                                                    text = if (isSelecting) "Loading…" else "Use this",
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = AccentRed
+                                                    color = if (isCurrent || isSelecting) {
+                                                        TextSecondary
+                                                    } else {
+                                                        AccentRed
+                                                    }
                                                 )
                                             }
-                                        }
-                                        if (item.id != null) {
-                                            if (deletingId == item.id) {
+                                            TextButton(
+                                                onClick = {
+                                                    editingBroadcast = item
+                                                    selectedTab = 1
+                                                    error = null
+                                                },
+                                                enabled = item.id != null
+                                            ) {
                                                 Text(
-                                                    text = "Deleting…",
+                                                    text = "Change",
                                                     fontSize = 13.sp,
-                                                    color = TextSecondary
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = TextPrimary
                                                 )
-                                            } else {
+                                            }
+                                            if (item.id != null) {
                                                 TextButton(
-                                                    onClick = { broadcastToDelete = item }
+                                                    onClick = { broadcastToDelete = item },
+                                                    enabled = deletingId != item.id
                                                 ) {
                                                     Text(
-                                                        text = "Delete",
+                                                        text = if (deletingId == item.id) {
+                                                            "Deleting…"
+                                                        } else {
+                                                            "Delete"
+                                                        },
                                                         fontSize = 13.sp,
                                                         fontWeight = FontWeight.SemiBold,
                                                         color = TextSecondary
@@ -360,8 +455,7 @@ fun CreateLivestreamScreen(
                         }
                     }
                 }
-            }
-
+            } else {
             Column {
                 Text(
                     text = "Title",
@@ -460,10 +554,30 @@ fun CreateLivestreamScreen(
                     color = TextSecondary
                 )
                 Spacer(Modifier.height(6.dp))
+                // In change mode the stream's current thumbnail is shown
+                // until a new one is picked.
+                val currentThumbUrl = if (thumbnailUri == null) {
+                    editingBroadcast?.snippet?.thumbnails?.let {
+                        it.medium?.url ?: it.high?.url ?: it.default?.url
+                    }
+                } else {
+                    null
+                }
                 if (thumbnailUri != null) {
                     AsyncImage(
                         model = thumbnailUri,
                         contentDescription = "Thumbnail preview",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                    )
+                    Spacer(Modifier.height(8.dp))
+                } else if (currentThumbUrl != null) {
+                    AsyncImage(
+                        model = currentThumbUrl,
+                        contentDescription = "Current thumbnail",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -482,32 +596,28 @@ fun CreateLivestreamScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (thumbnailUri == null) "Pick a thumbnail" else "Change thumbnail",
+                        text = if (thumbnailUri == null && currentThumbUrl == null) {
+                            "Pick a thumbnail"
+                        } else {
+                            "Change thumbnail"
+                        },
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
                 Text(
-                    text = "JPG or PNG, under 50 MB. If you skip it, YouTube picks a frame from the stream.",
+                    text = if (currentThumbUrl != null) {
+                        "JPG or PNG, under 50 MB. Leave it to keep the current thumbnail."
+                    } else {
+                        "JPG or PNG, under 50 MB. If you skip it, YouTube picks a frame from the stream."
+                    },
                     fontSize = 12.sp,
                     color = TextSecondary
                 )
             }
 
-            if (error != null) {
-                Text(
-                    text = error!!,
-                    fontSize = 13.sp,
-                    color = AccentRed,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(AccentRed.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                        .padding(12.dp)
-                )
-            }
-
             Button(
-                onClick = { submit(createNew = false) },
+                onClick = { submit() },
                 enabled = !creating,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,
@@ -522,8 +632,8 @@ fun CreateLivestreamScreen(
             ) {
                 Text(
                     text = when {
-                        creating -> if (savedBroadcast == null) "Creating…" else "Updating…"
-                        savedBroadcast == null -> "Create livestream"
+                        creating -> if (editingBroadcast == null) "Creating…" else "Updating…"
+                        editingBroadcast == null -> "Create"
                         else -> "Save changes"
                     },
                     fontSize = 16.sp,
@@ -532,7 +642,7 @@ fun CreateLivestreamScreen(
             }
 
             Text(
-                text = if (savedBroadcast == null) {
+                text = if (editingBroadcast == null) {
                     "Creating a livestream uses your YouTube connection — no stream key to copy. " +
                         "Going live later uses this livestream automatically."
                 } else {
@@ -541,6 +651,7 @@ fun CreateLivestreamScreen(
                 fontSize = 12.sp,
                 color = TextSecondary.copy(alpha = 0.7f)
             )
+            }
         }
     }
 
@@ -571,6 +682,7 @@ fun CreateLivestreamScreen(
                             deletingId = null
                             result.onSuccess {
                                 broadcasts = broadcasts?.filterNot { it.id == id }
+                                if (editingBroadcast?.id == id) editingBroadcast = null
                                 onBroadcastDeleted(id)
                             }
                             result.onFailure {
