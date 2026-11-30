@@ -273,4 +273,102 @@ object YouTubeLiveManager {
             Result.failure(Exception(e.message ?: "Could not reach YouTube"))
         }
     }
+
+    /**
+     * Updates the already-saved livestream instead of creating a new one.
+     * Title, description and privacy go through `liveBroadcasts.update`
+     * (part "snippet,status"); the thumbnail goes through `thumbnails.set`
+     * with the existing broadcast id. The stream key, RTMP URL and stream
+     * binding are untouched — updating never creates a new broadcast.
+     *
+     * Docs (liveBroadcasts.update): the update replaces the whole snippet
+     * part, so the full title + description + scheduledStartTime are sent,
+     * and scheduledStartTime is required and must be in the future — the
+     * current value is carried over, or now + 5 min if it already passed.
+     * contentDetails is not in `part`, so monitor/auto-start settings stay.
+     */
+    suspend fun updateLivestream(
+        context: Context,
+        broadcast: SavedBroadcast,
+        title: String,
+        description: String,
+        privacyStatus: String,
+        thumbnailBytes: ByteArray? = null,
+        thumbnailMime: String? = null
+    ): Result<SavedBroadcast> = withContext(Dispatchers.IO) {
+        val token = when (val r = YouTubeAuth.accessToken(context)) {
+            is YouTubeAuth.TokenResult.Ok -> r.token
+            is YouTubeAuth.TokenResult.Error ->
+                return@withContext Result.failure(Exception(r.message))
+        }
+        val auth = "Bearer $token"
+        val safeTitle = title.ifBlank { DEFAULT_TITLE }.take(100)
+        val safeDescription = description.take(5000)
+        try {
+            var updated = broadcast
+            val metadataChanged = safeTitle != broadcast.title ||
+                safeDescription != broadcast.description ||
+                privacyStatus != broadcast.privacyStatus
+            if (metadataChanged) {
+                val current = try {
+                    YouTubeChatApi.service.listLiveBroadcasts(
+                        id = broadcast.id,
+                        mine = null,
+                        broadcastStatus = null,
+                        auth = auth
+                    ).items.firstOrNull()
+                } catch (_: Exception) {
+                    null
+                }
+                val scheduledStart = current?.snippet?.scheduledStartTime
+                    ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+                    ?.takeIf { it.isAfter(Instant.now()) }
+                    ?.toString()
+                    ?: Instant.now().plus(5, java.time.temporal.ChronoUnit.MINUTES).toString()
+                val response = YouTubeChatApi.service.updateLiveBroadcast(
+                    auth = auth,
+                    body = LiveBroadcastUpdateRequest(
+                        id = broadcast.id,
+                        snippet = BroadcastSnippetCreate(
+                            title = safeTitle,
+                            description = safeDescription.ifBlank { null },
+                            scheduledStartTime = scheduledStart
+                        ),
+                        status = BroadcastStatusCreate(privacyStatus = privacyStatus)
+                    )
+                )
+                updated = broadcast.copy(
+                    title = response.snippet?.title ?: safeTitle,
+                    description = response.snippet?.description ?: safeDescription,
+                    privacyStatus = response.status?.privacyStatus ?: privacyStatus,
+                    liveChatId = response.snippet?.liveChatId ?: broadcast.liveChatId
+                )
+                saveBroadcast(context, updated)
+                Log.i("YouTubeLiveManager", "Livestream updated: ${broadcast.id} (${updated.title})")
+            }
+            if (thumbnailBytes != null && thumbnailMime != null) {
+                try {
+                    YouTubeUploadApi.service.setThumbnail(
+                        videoId = broadcast.id,
+                        image = thumbnailBytes.toRequestBody(thumbnailMime.toMediaTypeOrNull()),
+                        auth = auth
+                    )
+                } catch (e: Exception) {
+                    // Details are already saved; only the thumbnail failed.
+                    Log.e("YouTubeLiveManager", "Thumbnail update failed", e)
+                    return@withContext Result.failure(
+                        Exception("Details saved, but the thumbnail could not be uploaded — try again.")
+                    )
+                }
+                Log.i("YouTubeLiveManager", "Thumbnail updated for livestream: ${broadcast.id}")
+            }
+            Result.success(updated)
+        } catch (e: HttpException) {
+            Log.e("YouTubeLiveManager", "Livestream update failed: HTTP ${e.code()}", e)
+            Result.failure(Exception(ChatManager.youtubeErrorMessage(e)))
+        } catch (e: Exception) {
+            Log.e("YouTubeLiveManager", "Livestream update failed", e)
+            Result.failure(Exception(e.message ?: "Could not reach YouTube"))
+        }
+    }
 }

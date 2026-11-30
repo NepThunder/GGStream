@@ -41,7 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun CreateLivestreamScreen(
@@ -402,7 +404,9 @@ fun CreateLivestreamScreen(
                         val thumbBytes: ByteArray?
                         val thumbMime: String?
                         if (thumbnailUri != null) {
-                            val (bytes, mime) = readThumbnailBytes(context, thumbnailUri!!)
+                            val (bytes, mime) = withContext(Dispatchers.IO) {
+                                readThumbnailBytes(context, thumbnailUri!!)
+                            }
                             if (bytes == null) {
                                 error = "Could not read the thumbnail image."
                                 creating = false
@@ -419,17 +423,35 @@ fun CreateLivestreamScreen(
                             thumbBytes = null
                             thumbMime = null
                         }
-                        val result = YouTubeLiveManager.createLivestream(
-                            context = context,
-                            title = title,
-                            description = description,
-                            privacyStatus = privacy,
-                            thumbnailBytes = thumbBytes,
-                            thumbnailMime = thumbMime
-                        )
+                        val result = if (savedBroadcast != null) {
+                            YouTubeLiveManager.updateLivestream(
+                                context = context,
+                                broadcast = savedBroadcast,
+                                title = title,
+                                description = description,
+                                privacyStatus = privacy,
+                                thumbnailBytes = thumbBytes,
+                                thumbnailMime = thumbMime
+                            )
+                        } else {
+                            YouTubeLiveManager.createLivestream(
+                                context = context,
+                                title = title,
+                                description = description,
+                                privacyStatus = privacy,
+                                thumbnailBytes = thumbBytes,
+                                thumbnailMime = thumbMime
+                            )
+                        }
                         creating = false
                         result.onSuccess { onSaved(it) }
-                        result.onFailure { error = it.message ?: "Could not create the livestream." }
+                        result.onFailure {
+                            error = it.message ?: if (savedBroadcast == null) {
+                                "Could not create the livestream."
+                            } else {
+                                "Could not update the livestream."
+                            }
+                        }
                     }
                 },
                 enabled = !creating,
@@ -446,9 +468,9 @@ fun CreateLivestreamScreen(
             ) {
                 Text(
                     text = when {
-                        creating -> "Creating…"
+                        creating -> if (savedBroadcast == null) "Creating…" else "Updating…"
                         savedBroadcast == null -> "Create livestream"
-                        else -> "Create a new livestream"
+                        else -> "Save changes"
                     },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
@@ -456,8 +478,12 @@ fun CreateLivestreamScreen(
             }
 
             Text(
-                text = "Creating a livestream uses your YouTube connection — no stream key to copy. " +
-                    "Going live later uses this livestream automatically.",
+                text = if (savedBroadcast == null) {
+                    "Creating a livestream uses your YouTube connection — no stream key to copy. " +
+                        "Going live later uses this livestream automatically."
+                } else {
+                    "Saving updates this livestream on YouTube — same livestream, same stream key, no new one is created."
+                },
                 fontSize = 12.sp,
                 color = TextSecondary.copy(alpha = 0.7f)
             )
