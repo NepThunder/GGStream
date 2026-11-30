@@ -89,7 +89,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var permissionsGranted by mutableStateOf(false)
-    private var batteryUnrestricted by mutableStateOf(true)
+    private var batteryUnrestricted by mutableStateOf(false)
     private var ytSignedIn by mutableStateOf(false)
     private var ytChannel by mutableStateOf<ChatManager.ChannelInfo?>(null)
     private var overlayGranted by mutableStateOf(false)
@@ -666,7 +666,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestBatteryUnrestricted() {
         try {
-            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.parse("package:$packageName")
             }
             startActivity(intent)
@@ -1896,7 +1896,7 @@ fun LiveStreamScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Android may stop a long recording to save battery. Allow unrestricted battery use so a recording is never lost.",
+                            text = "Android may stop a long recording to save battery. Open the app info screen, tap Battery, and set it to Unrestricted so a recording is never lost.",
                             fontSize = 13.sp,
                             color = TextSecondary
                         )
@@ -1911,7 +1911,7 @@ fun LiveStreamScreen(
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
                             Text(
-                                text = "Allow unrestricted battery",
+                                text = "Open battery settings",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
