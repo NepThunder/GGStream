@@ -34,7 +34,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="postschedulerapp.netlify.app"
+                    android:host="ggstream.netlify.app"
                     android:path="/oauth2callback" />
             </intent-filter>
         </activity>

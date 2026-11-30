@@ -6,6 +6,8 @@ namespace stream_core {
 
     void set_video_sequence_header(StreamTarget target, bytes sps, bytes pps);
 
+    void set_hevc_sequence_header(bytes vps, bytes sps, bytes pps);
+
     void set_audio_sequence_header(bytes audio_specific_config);
 
     void push_encoded_video_packet(
@@ -26,7 +28,7 @@ namespace stream_core {
     DualStreamStats get_stream_stats();
 
     [Throws=StreamError]
-    void start_recording(i32 fd, u32 width, u32 height, u32 fps, u32 audio_sample_rate);
+    void start_recording(i32 fd, u32 width, u32 height, u32 fps, u32 audio_sample_rate, VideoCodec codec);
 
     [Throws=StreamError]
     RecordingStats stop_recording();
@@ -58,6 +60,11 @@ enum StreamError {
 enum StreamTarget {
     "YouTube",
     "TikTok",
+};
+
+enum VideoCodec {
+    "H264",
+    "HEVC",
 };
 
 enum ConnectionState {

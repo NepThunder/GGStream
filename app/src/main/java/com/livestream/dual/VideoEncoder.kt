@@ -15,7 +15,8 @@ class VideoEncoder(
     private val fps: Int,
     private val bitrateKbps: Int,
     private val onOutput: (data: ByteArray, ptsUs: Long, isKeyframe: Boolean) -> Unit,
-    private val onFormatChanged: (sps: ByteArray, pps: ByteArray) -> Unit
+    private val onFormatChanged: (params: List<ByteArray>) -> Unit,
+    private val mimeType: String = MediaFormat.MIMETYPE_VIDEO_AVC
 ) {
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
@@ -27,7 +28,7 @@ class VideoEncoder(
         get() = inputSurface ?: throw IllegalStateException("encoder not configured")
 
     fun configure() {
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height)
+        val format = MediaFormat.createVideoFormat(mimeType, width, height)
         format.setInteger(
             MediaFormat.KEY_COLOR_FORMAT,
             MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
@@ -41,7 +42,7 @@ class VideoEncoder(
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
         format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        val codec = MediaCodec.createEncoderByType(mimeType)
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         inputSurface = codec.createInputSurface()
         this.codec = codec
@@ -67,9 +68,12 @@ class VideoEncoder(
             }
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 val format = codec.outputFormat
-                val sps = format.getByteBuffer("csd-0")?.let { toBytes(it) }
-                val pps = format.getByteBuffer("csd-1")?.let { toBytes(it) }
-                if (sps != null && pps != null) onFormatChanged(sps, pps)
+                val params = ArrayList<ByteArray>()
+                for (i in 0 until 3) {
+                    val csd = format.getByteBuffer("csd-$i")?.let { toBytes(it) } ?: break
+                    params.add(csd)
+                }
+                if (params.isNotEmpty()) onFormatChanged(params)
                 continue
             }
             if (index < 0) continue

@@ -15,6 +15,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -43,12 +44,14 @@ import uniffi.stream_core.RecordingStats
 import uniffi.stream_core.StreamConfig
 import uniffi.stream_core.StreamException
 import uniffi.stream_core.StreamTarget
+import uniffi.stream_core.VideoCodec
 import uniffi.stream_core.consumeKeyframeRequest
 import uniffi.stream_core.getRecordingStats
 import uniffi.stream_core.getStreamStats
 import uniffi.stream_core.pushEncodedAudioPacket
 import uniffi.stream_core.pushEncodedVideoPacket
 import uniffi.stream_core.setAudioSequenceHeader
+import uniffi.stream_core.setHevcSequenceHeader
 import uniffi.stream_core.setVideoSequenceHeader
 import uniffi.stream_core.startDualStream
 import uniffi.stream_core.startRecording
@@ -105,6 +108,17 @@ class StreamService : Service() {
         const val CONNECT_YOUTUBE = "youtube"
         const val CONNECT_RTMP = "rtmp"
         const val EXTRA_AUDIO_SOURCE = "audio_source"
+        const val EXTRA_REC_RESOLUTION = "rec_resolution"
+        const val EXTRA_REC_FPS = "rec_fps"
+        const val EXTRA_REC_BITRATE = "rec_bitrate_kbps"
+        const val EXTRA_REC_CODEC = "rec_codec"
+        const val EXTRA_REC_SAVE_LOCATION = "rec_save_location"
+        const val REC_CODEC_H264 = "h264"
+        const val REC_CODEC_H265 = "h265"
+        const val REC_RES_720P = "720p"
+        const val REC_RES_1080P = "1080p"
+        const val REC_RES_1440P = "1440p"
+        const val REC_RES_NATIVE = "native"
         const val AUDIO_MIC = "mic"
         const val AUDIO_INTERNAL = "internal"
         const val AUDIO_INTERNAL_MIC = "internal_mic"
@@ -223,6 +237,11 @@ class StreamService : Service() {
                 val quality = intent.getStringExtra(EXTRA_QUALITY) ?: QUALITY_720P60
                 val bitrateKbps = intent.getIntExtra(EXTRA_BITRATE, 0)
                 audioSource = intent.getStringExtra(EXTRA_AUDIO_SOURCE) ?: AUDIO_MIC
+                val recResolution = intent.getStringExtra(EXTRA_REC_RESOLUTION) ?: REC_RES_720P
+                val recFps = intent.getIntExtra(EXTRA_REC_FPS, 60)
+                val recBitrateKbps = intent.getIntExtra(EXTRA_REC_BITRATE, 8000)
+                val recCodec = intent.getStringExtra(EXTRA_REC_CODEC) ?: REC_CODEC_H265
+                val recSaveLocation = intent.getStringExtra(EXTRA_REC_SAVE_LOCATION) ?: "Movies/LiveStream"
                 val actionLabel = if (recordOnly) "recording" else "live stream"
                 val fgsType = if (source == SOURCE_SCREEN) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
@@ -323,7 +342,9 @@ class StreamService : Service() {
                     }
                 }
                 scope.launch {
-                    if (recordOnly) startRecordingSession(quality, bitrateKbps)
+                    if (recordOnly) startRecordingSession(
+                        recResolution, recFps, recBitrateKbps, recCodec, recSaveLocation
+                    )
                     else startStreaming(youtubeUrl, youtubeKey, quality, bitrateKbps)
                 }
                 return START_STICKY
@@ -356,7 +377,21 @@ class StreamService : Service() {
         return if (bitrateKbps in 2000..20000) base.copy(bitrateKbps = bitrateKbps) else base
     }
 
-    private fun createEncoders(quality: Quality): Pair<VideoEncoder, AudioEncoder> {
+    private fun resolveRecResolution(resolution: String): Pair<Int, Int> {
+        return when (resolution) {
+            REC_RES_1080P -> 1920 to 1080
+            REC_RES_1440P -> 2560 to 1440
+            REC_RES_NATIVE -> {
+                val metrics = resources.displayMetrics
+                val w = maxOf(metrics.widthPixels, metrics.heightPixels)
+                val h = minOf(metrics.widthPixels, metrics.heightPixels)
+                w to h
+            }
+            else -> 1280 to 720
+        }
+    }
+
+    private fun createEncoders(quality: Quality, videoCodec: String = REC_CODEC_H264): Pair<VideoEncoder, AudioEncoder> {
         videoPtsBaseUs = -1L
         audioPtsBaseUs = -1L
         videoFramesPushed.set(0)
@@ -366,6 +401,8 @@ class StreamService : Service() {
         videoFormatAtMs = -1
         audioFormatAtMs = -1
         prevYoutubeState = null
+        val isHevc = videoCodec == REC_CODEC_H265
+        val mimeType = if (isHevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
         val youtubeVideo = VideoEncoder(
             width = quality.width, height = quality.height, fps = quality.fps, bitrateKbps = quality.bitrateKbps,
             onOutput = { data, ptsUs, isKeyframe ->
@@ -385,15 +422,26 @@ class StreamService : Service() {
                     Log.e("StreamService", "push video packet failed", e)
                 }
             },
-            onFormatChanged = { sps, pps ->
+            onFormatChanged = { params ->
                 try {
                     videoFormatAtMs = SystemClock.elapsedRealtime()
-                    Log.i("StreamService", "video seq header SPS=${sps.size} PPS=${pps.size} at +${videoFormatAtMs - streamStartedAtMs}ms rtmpReady=${dualStreamReadyAtMs >= 0}")
-                    setVideoSequenceHeader(StreamTarget.YOU_TUBE, sps, pps)
+                    if (isHevc && params.size >= 3) {
+                        val vps = params[0]
+                        val sps = params[1]
+                        val pps = params[2]
+                        Log.i("StreamService", "video seq header HEVC VPS=${vps.size} SPS=${sps.size} PPS=${pps.size} at +${videoFormatAtMs - streamStartedAtMs}ms")
+                        setHevcSequenceHeader(vps, sps, pps)
+                    } else if (params.size >= 2) {
+                        val sps = params[0]
+                        val pps = params[1]
+                        Log.i("StreamService", "video seq header SPS=${sps.size} PPS=${pps.size} at +${videoFormatAtMs - streamStartedAtMs}ms rtmpReady=${dualStreamReadyAtMs >= 0}")
+                        setVideoSequenceHeader(StreamTarget.YOU_TUBE, sps, pps)
+                    }
                 } catch (e: Exception) {
                     Log.e("StreamService", "set video seq header failed", e)
                 }
-            }
+            },
+            mimeType = mimeType
         )
         val audio = AudioEncoder(
             sampleRate = 44100, bitrateKbps = 160,
@@ -603,13 +651,13 @@ class StreamService : Service() {
         }
     }
 
-    private fun createRecordingFile(): Triple<Uri, ParcelFileDescriptor, String>? {
+    private fun createRecordingFile(saveLocation: String): Triple<Uri, ParcelFileDescriptor, String>? {
         val name = "Recording_" +
             SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US).format(Date()) + ".mp4"
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/LiveStream")
+            put(MediaStore.Video.Media.RELATIVE_PATH, saveLocation)
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
         val uri = contentResolver.insert(
@@ -626,22 +674,35 @@ class StreamService : Service() {
         return Triple(uri, pfd, name)
     }
 
-    private fun startRecordingSession(qualityName: String, bitrateKbps: Int = 0) {
-        val quality = resolveQuality(qualityName, bitrateKbps)
-        updateState { it.copy(quality = qualityName) }
+    private fun startRecordingSession(
+        resolution: String,
+        fps: Int,
+        bitrateKbps: Int,
+        codec: String,
+        saveLocation: String
+    ) {
+        val (width, height) = resolveRecResolution(resolution)
+        val recQuality = Quality(
+            width = width,
+            height = height,
+            fps = fps.coerceIn(15, 60),
+            bitrateKbps = bitrateKbps.coerceIn(4000, 16000),
+            label = "${width}×${height} @ ${fps}fps"
+        )
+        updateState { it.copy(quality = "${resolution}_${fps}") }
         try {
             if (!loadNativeLib()) {
                 stopStreaming()
                 stopSelf()
                 return
             }
-            val (youtubeVideo, audio) = createEncoders(quality)
+            val (youtubeVideo, audio) = createEncoders(recQuality, codec)
             youtubeEncoder = youtubeVideo
             audioEncoder = audio
             youtubeVideo.start()
             audio.start()
 
-            val (uri, pfd, name) = createRecordingFile()
+            val (uri, pfd, name) = createRecordingFile(saveLocation)
                 ?: throw IllegalStateException("Could not create the recording file.")
             recordingUri = uri
             recordingPfd = pfd
@@ -649,10 +710,11 @@ class StreamService : Service() {
             try {
                 startRecording(
                     pfd.fd,
-                    quality.width.toUInt(),
-                    quality.height.toUInt(),
-                    quality.fps.toUInt(),
-                    44100u
+                    recQuality.width.toUInt(),
+                    recQuality.height.toUInt(),
+                    recQuality.fps.toUInt(),
+                    44100u,
+                    if (codec == REC_CODEC_H265) VideoCodec.HEVC else VideoCodec.H264
                 )
             } catch (e: Exception) {
                 try {
@@ -668,7 +730,7 @@ class StreamService : Service() {
             recording = true
             recordingStartedAtMs = SystemClock.elapsedRealtime()
 
-            if (!setupCapture(youtubeVideo, quality)) {
+            if (!setupCapture(youtubeVideo, recQuality)) {
                 stopStreaming()
                 stopSelf()
                 return

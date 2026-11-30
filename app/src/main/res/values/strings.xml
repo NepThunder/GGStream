@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Live Stream</string>
+    <string name="app_name">GGStream</string>
     <string name="stream_channel_id">live_stream</string>
     <string name="stream_channel_name">Live Stream</string>
 </resources>

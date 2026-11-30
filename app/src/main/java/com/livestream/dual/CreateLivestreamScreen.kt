@@ -268,10 +268,10 @@ fun CreateLivestreamScreen(
                 Text(
                     text = error!!,
                     fontSize = 13.sp,
-                    color = AccentRed,
+                    color = LiveRed,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(AccentRed.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                        .background(LiveRed.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
                         .padding(12.dp)
                 )
             }
@@ -308,7 +308,7 @@ fun CreateLivestreamScreen(
                             Text(
                                 text = broadcastsError!!,
                                 fontSize = 13.sp,
-                                color = AccentRed
+                                color = LiveRed
                             )
                         }
                         broadcasts.isNullOrEmpty() -> {
@@ -713,7 +713,7 @@ fun CreateLivestreamScreen(
                     Text(
                         text = "Delete",
                         fontWeight = FontWeight.SemiBold,
-                        color = AccentRed
+                        color = LiveRed
                     )
                 }
             },

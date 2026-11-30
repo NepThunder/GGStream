@@ -1,4 +1,5 @@
 pub mod flv_muxer;
+pub mod hevc_params;
 pub mod layout_math;
 pub mod mp4_recorder;
 pub mod rtmp_publisher;
@@ -140,6 +141,7 @@ static PENDING_AAC_SEQ: Mutex<Option<Bytes>> = Mutex::new(None);
 static ACTIVE_RECORDER: Mutex<Option<Mp4Recorder>> = Mutex::new(None);
 static PENDING_SPS: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 static PENDING_PPS: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+static PENDING_VPS: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 static PENDING_ASC: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 fn runtime() -> &'static Runtime {
 RUNTIME.get_or_init(|| {
@@ -381,6 +383,7 @@ pub fn start_recording(
     height: u32,
     fps: u32,
     audio_sample_rate: u32,
+    codec: VideoCodec,
 ) -> Result<(), StreamError> {
     if width == 0 || width > u16::MAX as u32 || height == 0 || height > u16::MAX as u32 {
         return Err(StreamError::InvalidConfig);
@@ -395,12 +398,25 @@ pub fn start_recording(
         }
     }
     let file = open_recording_file(fd)?;
-    let mut recorder = Mp4Recorder::new(file, width, height, fps, audio_sample_rate);
-    if let (Some(sps), Some(pps)) = (
-        PENDING_SPS.lock().unwrap().clone(),
-        PENDING_PPS.lock().unwrap().clone(),
-    ) {
-        recorder.add_video_track(&sps, &pps);
+    let mut recorder = Mp4Recorder::new(file, codec, width, height, fps, audio_sample_rate);
+    match codec {
+        VideoCodec::HEVC => {
+            if let (Some(vps), Some(sps), Some(pps)) = (
+                PENDING_VPS.lock().unwrap().clone(),
+                PENDING_SPS.lock().unwrap().clone(),
+                PENDING_PPS.lock().unwrap().clone(),
+            ) {
+                recorder.add_video_track_hevc(&vps, &sps, &pps);
+            }
+        }
+        VideoCodec::H264 => {
+            if let (Some(sps), Some(pps)) = (
+                PENDING_SPS.lock().unwrap().clone(),
+                PENDING_PPS.lock().unwrap().clone(),
+            ) {
+                recorder.add_video_track(&sps, &pps);
+            }
+        }
     }
     if let Some(asc) = PENDING_ASC.lock().unwrap().clone() {
         recorder.add_audio_track(&asc);
@@ -442,14 +458,19 @@ pub fn get_recording_stats() -> RecordingStats {
 /// Called from the set_*_sequence_header functions and from start_recording
 /// when the headers arrived earlier (recording started while live).
 fn maybe_add_recorder_tracks() {
-    let (sps, pps) = (
+    let (vps, sps, pps) = (
+        PENDING_VPS.lock().unwrap().clone(),
         PENDING_SPS.lock().unwrap().clone(),
         PENDING_PPS.lock().unwrap().clone(),
     );
     let asc = PENDING_ASC.lock().unwrap().clone();
     let mut guard = ACTIVE_RECORDER.lock().unwrap();
     if let Some(recorder) = guard.as_mut() {
-        if let (Some(sps), Some(pps)) = (sps, pps) {
+        if recorder.is_hevc() {
+            if let (Some(vps), Some(sps), Some(pps)) = (vps, sps, pps) {
+                recorder.add_video_track_hevc(&vps, &sps, &pps);
+            }
+        } else if let (Some(sps), Some(pps)) = (sps, pps) {
             recorder.add_video_track(&sps, &pps);
         }
         if let Some(asc) = asc {
@@ -495,6 +516,17 @@ if let Some(metrics) = metrics {
 }
 }
 }
+
+/// Stores the HEVC encoder's VPS/SPS/PPS for the recorder (HEVC is
+/// recording-only; the RTMP publishers still receive H.264). No AVC sequence
+/// header is built — RTMP does not carry HEVC here.
+pub fn set_hevc_sequence_header(vps: Vec<u8>, sps: Vec<u8>, pps: Vec<u8>) {
+    *PENDING_VPS.lock().unwrap() = Some(flv_muxer::strip_annex_b_start_code(&vps).to_vec());
+    *PENDING_SPS.lock().unwrap() = Some(flv_muxer::strip_annex_b_start_code(&sps).to_vec());
+    *PENDING_PPS.lock().unwrap() = Some(flv_muxer::strip_annex_b_start_code(&pps).to_vec());
+    maybe_add_recorder_tracks();
+}
+
 pub fn set_audio_sequence_header(audio_specific_config: Vec<u8>) {
 let Some(aac_seq) = flv_muxer::build_aac_sequence_header(&audio_specific_config) else {
 return;
@@ -519,16 +551,23 @@ timestamp_ms: u32,
 composition_time_ms: i32,
 is_keyframe: bool,
 ) {
+// The recorder is fed first and unconditionally: in recording-only mode
+// there is no RTMP stream, and the FLV mux below is H.264-only, so an HEVC
+// keyframe (IDR_N_LP shares its low bits with the H.264 PPS type) could be
+// filtered out there and the recorder would silently lose the frame.
+feed_video_to_recorder(&annex_b_data, timestamp_ms, composition_time_ms, is_keyframe);
+let active = {
+let guard = ACTIVE_STREAM.lock().unwrap();
+guard.clone()
+};
+let Some(stream) = active else {
+return;
+};
 let Some(flv_payload) =
 flv_muxer::mux_avc_video_frame(&annex_b_data, is_keyframe, composition_time_ms)
 else {
 return;
 };
-let active = {
-let guard = ACTIVE_STREAM.lock().unwrap();
-guard.clone()
-};
-if let Some(stream) = active {
 let packet = OutboundFlvPacket::Video {
 flv_tag_payload: flv_payload,
 timestamp_ms,
@@ -542,9 +581,9 @@ if let Some(h) = handle {
 h.ring_buffer.push(packet);
 }
 }
-feed_video_to_recorder(&annex_b_data, timestamp_ms, composition_time_ms, is_keyframe);
-}
 pub fn push_encoded_audio_packet(raw_aac_data: Vec<u8>, timestamp_ms: u32) {
+// Recorder first, same as video: it must never depend on the RTMP mux.
+feed_audio_to_recorder(&raw_aac_data, timestamp_ms);
 let Some(flv_payload) = flv_muxer::mux_aac_audio_frame(&raw_aac_data) else {
 return;
 };
@@ -567,7 +606,6 @@ timestamp_ms,
 });
 }
 }
-feed_audio_to_recorder(&raw_aac_data, timestamp_ms);
 }
 pub fn consume_keyframe_request(target: StreamTarget) -> bool {
 let guard = ACTIVE_STREAM.lock().unwrap();
