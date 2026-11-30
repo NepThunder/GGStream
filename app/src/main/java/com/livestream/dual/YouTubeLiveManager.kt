@@ -85,11 +85,13 @@ object YouTubeLiveManager {
             val auth = "Bearer $token"
             try {
                 val upcoming = YouTubeChatApi.service.listLiveBroadcasts(
+                    mine = null,
                     broadcastStatus = "upcoming",
                     auth = auth
                 ).items
                 val live = YouTubeChatApi.service.listLiveBroadcasts(
-                    broadcastStatus = "live",
+                    mine = null,
+                    broadcastStatus = "active",
                     auth = auth
                 ).items
                 val seen = LinkedHashMap<String, BroadcastItem>()

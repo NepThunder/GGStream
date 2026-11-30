@@ -228,7 +228,7 @@ interface YouTubeChatService {
     @GET("youtube/v3/liveBroadcasts")
     suspend fun listLiveBroadcasts(
         @Query("part") part: String = "snippet,status,contentDetails",
-        @Query("mine") mine: Boolean = true,
+        @Query("mine") mine: Boolean? = true,
         @Query("broadcastStatus") broadcastStatus: String? = null,
         @Query("maxResults") maxResults: Int = 50,
         @Header("Authorization") auth: String
