@@ -268,6 +268,7 @@ impl Mp4Recorder {
                 }
             }
         }
+        let mut stats = self.stats();
         match self.writer.finish() {
             Ok(_file) => {}
             Err(e) => {
@@ -276,6 +277,7 @@ impl Mp4Recorder {
                 }
             }
         }
-        self.stats()
+        stats.error = self.error.clone().unwrap_or_default();
+        stats
     }
 }
