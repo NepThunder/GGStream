@@ -11,6 +11,7 @@ import retrofit2.http.FormUrlEncoded
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Query
 import okhttp3.RequestBody
 
@@ -61,6 +62,16 @@ data class LiveBroadcastCreateRequest(
     @SerializedName("status") val status: BroadcastStatusCreate,
     @SerializedName("contentDetails") val contentDetails: BroadcastContentDetailsCreate =
         BroadcastContentDetailsCreate()
+)
+
+// liveBroadcasts.update — part is "snippet,status" only, so contentDetails
+// (monitor stream, auto-start/stop) is left untouched. The docs require
+// snippet.scheduledStartTime in the body, and an update replaces the whole
+// snippet part, so callers must send the full title + description + time.
+data class LiveBroadcastUpdateRequest(
+    @SerializedName("id") val id: String,
+    @SerializedName("snippet") val snippet: BroadcastSnippetCreate,
+    @SerializedName("status") val status: BroadcastStatusCreate
 )
 
 data class StreamSnippetCreate(
@@ -237,6 +248,7 @@ interface YouTubeChatService {
     suspend fun listLiveBroadcasts(
         @Query("part") part: String = "snippet,status,contentDetails",
         @Query("mine") mine: Boolean? = true,
+        @Query("id") id: String? = null,
         @Query("broadcastStatus") broadcastStatus: String? = null,
         @Query("maxResults") maxResults: Int = 50,
         @Header("Authorization") auth: String
@@ -269,6 +281,13 @@ interface YouTubeChatService {
         @Query("part") part: String = "snippet,status,contentDetails",
         @Header("Authorization") auth: String,
         @Body body: LiveBroadcastCreateRequest
+    ): BroadcastItem
+
+    @PUT("youtube/v3/liveBroadcasts")
+    suspend fun updateLiveBroadcast(
+        @Query("part") part: String = "snippet,status",
+        @Header("Authorization") auth: String,
+        @Body body: LiveBroadcastUpdateRequest
     ): BroadcastItem
 
     @POST("youtube/v3/liveStreams")
