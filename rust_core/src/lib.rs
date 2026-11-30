@@ -53,6 +53,12 @@ pub enum ConnectionState {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoCodec {
+    H264,
+    HEVC,
+}
+
 #[derive(Clone, Debug)]
 pub struct StreamConfig {
     pub youtube_rtmp_url: String,
