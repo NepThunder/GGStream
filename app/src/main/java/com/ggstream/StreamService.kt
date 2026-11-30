@@ -9,6 +9,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.AudioAttributes
@@ -114,6 +115,10 @@ class StreamService : Service() {
         const val EXTRA_REC_BITRATE = "rec_bitrate_kbps"
         const val EXTRA_REC_CODEC = "rec_codec"
         const val EXTRA_REC_SAVE_LOCATION = "rec_save_location"
+        const val EXTRA_REC_ORIENTATION = "rec_orientation"
+        const val REC_ORIENT_AUTO = "auto"
+        const val REC_ORIENT_PORTRAIT = "portrait"
+        const val REC_ORIENT_LANDSCAPE = "landscape"
         const val REC_CODEC_H264 = "h264"
         const val REC_CODEC_H265 = "h265"
         const val REC_RES_720P = "720p"
@@ -243,6 +248,7 @@ class StreamService : Service() {
                 val recBitrateKbps = intent.getIntExtra(EXTRA_REC_BITRATE, 8000)
                 val recCodec = intent.getStringExtra(EXTRA_REC_CODEC) ?: REC_CODEC_H265
                 val recSaveLocation = intent.getStringExtra(EXTRA_REC_SAVE_LOCATION) ?: "Movies/LiveStream"
+                val recOrientation = intent.getStringExtra(EXTRA_REC_ORIENTATION) ?: REC_ORIENT_AUTO
                 val actionLabel = if (recordOnly) "recording" else "live stream"
                 val fgsType = if (source == SOURCE_SCREEN) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
@@ -344,7 +350,7 @@ class StreamService : Service() {
                 }
                 scope.launch {
                     if (recordOnly) startRecordingSession(
-                        recResolution, recFps, recBitrateKbps, recCodec, recSaveLocation
+                        recResolution, recFps, recBitrateKbps, recCodec, recSaveLocation, recOrientation
                     )
                     else startStreaming(youtubeUrl, youtubeKey, quality, bitrateKbps)
                 }
@@ -378,8 +384,16 @@ class StreamService : Service() {
         return if (bitrateKbps in 2000..20000) base.copy(bitrateKbps = bitrateKbps) else base
     }
 
-    private fun resolveRecResolution(resolution: String): Pair<Int, Int> {
-        return when (resolution) {
+    private fun resolveRecResolution(resolution: String, orientation: String = REC_ORIENT_AUTO): Pair<Int, Int> {
+        // Recording resolutions are stored landscape (width x height). Auto
+        // follows the phone's current orientation; Portrait swaps the
+        // dimensions so the clip comes out portrait.
+        val isPortrait = when (orientation) {
+            REC_ORIENT_PORTRAIT -> true
+            REC_ORIENT_LANDSCAPE -> false
+            else -> resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        }
+        val (w, h) = when (resolution) {
             REC_RES_1080P -> 1920 to 1080
             REC_RES_1440P -> 2560 to 1440
             REC_RES_NATIVE -> {
@@ -390,6 +404,7 @@ class StreamService : Service() {
             }
             else -> 1280 to 720
         }
+        return if (isPortrait) h to w else w to h
     }
 
     private fun createEncoders(quality: Quality, videoCodec: String = REC_CODEC_H264): Pair<VideoEncoder, AudioEncoder> {
@@ -706,9 +721,10 @@ class StreamService : Service() {
         fps: Int,
         bitrateKbps: Int,
         codec: String,
-        saveLocation: String
+        saveLocation: String,
+        orientation: String = REC_ORIENT_AUTO
     ) {
-        val (width, height) = resolveRecResolution(resolution)
+        val (width, height) = resolveRecResolution(resolution, orientation)
         val recQuality = Quality(
             width = width,
             height = height,

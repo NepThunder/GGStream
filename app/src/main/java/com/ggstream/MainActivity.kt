@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
     private var pendingRecCodec = StreamService.REC_CODEC_H265
     private var pendingRecAudioSource = StreamService.AUDIO_MIC
     private var pendingRecSaveLocation = "Movies/LiveStream"
+    private var pendingRecOrientation = StreamService.REC_ORIENT_AUTO
 
     private val prefs by lazy { SecurePrefs.prefs(this) }
 
@@ -180,6 +181,8 @@ class MainActivity : ComponentActivity() {
     }
     private fun savedRecSaveLocation(): String =
         prefs.getString("rec_save_location", "Movies/LiveStream") ?: "Movies/LiveStream"
+    private fun savedRecOrientation(): String =
+        prefs.getString("rec_orientation", StreamService.REC_ORIENT_AUTO) ?: StreamService.REC_ORIENT_AUTO
 
     private fun saveRecSettings(
         resolution: String,
@@ -187,7 +190,8 @@ class MainActivity : ComponentActivity() {
         bitrateKbps: Int,
         codec: String,
         audioSource: String,
-        saveLocation: String
+        saveLocation: String,
+        orientation: String = StreamService.REC_ORIENT_AUTO
     ) {
         prefs.edit()
             .putString("rec_resolution", resolution)
@@ -196,6 +200,7 @@ class MainActivity : ComponentActivity() {
             .putString("rec_codec", codec)
             .putString("rec_audio_source", audioSource)
             .putString("rec_save_location", saveLocation)
+            .putString("rec_orientation", orientation)
             .apply()
     }
 
@@ -329,6 +334,7 @@ class MainActivity : ComponentActivity() {
                     codec = pendingRecCodec,
                     audioSource = pendingRecAudioSource,
                     saveLocation = pendingRecSaveLocation,
+                    orientation = pendingRecOrientation,
                     resultCode = result.resultCode,
                     resultData = result.data
                 )
@@ -436,8 +442,9 @@ class MainActivity : ComponentActivity() {
                             initialRecCodec = savedRecCodec(),
                             initialRecAudioSource = savedRecAudioSource(),
                             initialRecSaveLocation = savedRecSaveLocation(),
-                            onRecSettingsChange = { resolution, fps, bitrateKbps, codec, audioSource, saveLocation ->
-                                saveRecSettings(resolution, fps, bitrateKbps, codec, audioSource, saveLocation)
+                            initialRecOrientation = savedRecOrientation(),
+                            onRecSettingsChange = { resolution, fps, bitrateKbps, codec, audioSource, saveLocation, orientation ->
+                                saveRecSettings(resolution, fps, bitrateKbps, codec, audioSource, saveLocation, orientation)
                             },
                             onConnectYouTube = { launchWebAuth() },
                             onDisconnectYouTube = {
@@ -469,8 +476,8 @@ class MainActivity : ComponentActivity() {
                             onGoLiveYouTube = { source, quality, bitrateKbps, audioSource ->
                                 goLiveYouTube(source, quality, bitrateKbps, audioSource)
                             },
-                            onRecord = { source, resolution, fps, bitrateKbps, codec, audioSource, saveLocation ->
-                                beginRecording(source, resolution, fps, bitrateKbps, codec, audioSource, saveLocation)
+                            onRecord = { source, resolution, fps, bitrateKbps, codec, audioSource, saveLocation, orientation ->
+                                beginRecording(source, resolution, fps, bitrateKbps, codec, audioSource, saveLocation, orientation)
                             },
                             onStop = {
                                 val intent = Intent(this, StreamService::class.java).apply {
@@ -577,7 +584,8 @@ class MainActivity : ComponentActivity() {
         bitrateKbps: Int,
         codec: String,
         audioSource: String,
-        saveLocation: String
+        saveLocation: String,
+        orientation: String = StreamService.REC_ORIENT_AUTO
     ) {
         if (recordStarting) return
         recordStarting = true
@@ -589,6 +597,7 @@ class MainActivity : ComponentActivity() {
             pendingRecCodec = codec
             pendingRecAudioSource = audioSource
             pendingRecSaveLocation = saveLocation
+            pendingRecOrientation = orientation
             val manager = getSystemService(
                 Context.MEDIA_PROJECTION_SERVICE
             ) as MediaProjectionManager
@@ -601,7 +610,8 @@ class MainActivity : ComponentActivity() {
                 bitrateKbps = bitrateKbps,
                 codec = codec,
                 audioSource = audioSource,
-                saveLocation = saveLocation
+                saveLocation = saveLocation,
+                orientation = orientation
             )
             recordStarting = false
         }
@@ -615,6 +625,7 @@ class MainActivity : ComponentActivity() {
         codec: String = StreamService.REC_CODEC_H265,
         audioSource: String = StreamService.AUDIO_MIC,
         saveLocation: String = "Movies/LiveStream",
+        orientation: String = StreamService.REC_ORIENT_AUTO,
         resultCode: Int = 0,
         resultData: Intent? = null
     ) {
@@ -627,6 +638,7 @@ class MainActivity : ComponentActivity() {
             putExtra(StreamService.EXTRA_REC_CODEC, codec)
             putExtra(StreamService.EXTRA_AUDIO_SOURCE, audioSource)
             putExtra(StreamService.EXTRA_REC_SAVE_LOCATION, saveLocation)
+            putExtra(StreamService.EXTRA_REC_ORIENTATION, orientation)
             if (source == StreamService.SOURCE_SCREEN) {
                 putExtra(StreamService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(StreamService.EXTRA_RESULT_DATA, resultData)
@@ -1071,7 +1083,8 @@ fun LiveStreamScreen(
     initialRecCodec: String = StreamService.REC_CODEC_H265,
     initialRecAudioSource: String = StreamService.AUDIO_MIC,
     initialRecSaveLocation: String = "Movies/LiveStream",
-    onRecSettingsChange: (String, Int, Int, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
+    initialRecOrientation: String = StreamService.REC_ORIENT_AUTO,
+    onRecSettingsChange: (String, Int, Int, String, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
     onConnectYouTube: () -> Unit = {},
     onDisconnectYouTube: () -> Unit = {},
     onSwitchChannel: () -> Unit = {},
@@ -1080,7 +1093,7 @@ fun LiveStreamScreen(
     onRequestPermissions: () -> Unit,
     onStart: (String, String, String, String, Int, String) -> Unit,
     onGoLiveYouTube: (String, String, Int, String) -> Unit = { _, _, _, _ -> },
-    onRecord: (String, String, Int, Int, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
+    onRecord: (String, String, Int, Int, String, String, String, String) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onStop: () -> Unit
 ) {
     val state by StreamService.state.collectAsState()
@@ -1116,21 +1129,29 @@ fun LiveStreamScreen(
     var recCodec by remember { mutableStateOf(initialRecCodec) }
     var recAudioSource by remember { mutableStateOf(initialRecAudioSource) }
     var recSaveLocation by remember { mutableStateOf(initialRecSaveLocation) }
+    var recOrientation by remember { mutableStateOf(initialRecOrientation) }
     val effectiveRecAudioSource = if (source == StreamService.SOURCE_CAMERA) {
         StreamService.AUDIO_MIC
     } else {
         recAudioSource
     }
     val recBitrateKbps = (recBitrateMbps * 1000).coerceIn(4000, 16000)
-    val recResolutionLabel = when (recResolution) {
-        "1080p" -> "1920×1080"
-        "1440p" -> "2560×1440"
-        "native" -> "Native"
-        else -> "1280×720"
+    val recResolutionLabel = run {
+        val base = when (recResolution) {
+            "1080p" -> "1920×1080"
+            "1440p" -> "2560×1440"
+            "native" -> "Native"
+            else -> "1280×720"
+        }
+        if (recOrientation == StreamService.REC_ORIENT_PORTRAIT && base != "Native") {
+            base.split("×").reversed().joinToString("×")
+        } else {
+            base
+        }
     }
     fun persistRecSettings() {
         onRecSettingsChange(
-            recResolution, recFps, recBitrateKbps, recCodec, recAudioSource, recSaveLocation
+            recResolution, recFps, recBitrateKbps, recCodec, recAudioSource, recSaveLocation, recOrientation
         )
     }
 
@@ -1935,6 +1956,50 @@ fun LiveStreamScreen(
             if (!recording) {
                 Column {
                     Text(
+                        text = "Orientation",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondary
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SegBg, RoundedCornerShape(14.dp))
+                            .padding(4.dp)
+                    ) {
+                        SourceOption(
+                            label = "Auto",
+                            selected = recOrientation == StreamService.REC_ORIENT_AUTO,
+                            onClick = { recOrientation = StreamService.REC_ORIENT_AUTO; persistRecSettings() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SourceOption(
+                            label = "Portrait",
+                            selected = recOrientation == StreamService.REC_ORIENT_PORTRAIT,
+                            onClick = { recOrientation = StreamService.REC_ORIENT_PORTRAIT; persistRecSettings() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SourceOption(
+                            label = "Landscape",
+                            selected = recOrientation == StreamService.REC_ORIENT_LANDSCAPE,
+                            onClick = { recOrientation = StreamService.REC_ORIENT_LANDSCAPE; persistRecSettings() },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Auto matches the phone's current orientation when you press Record.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+
+            if (!recording) {
+                Column {
+                    Text(
                         text = "Frame rate",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
@@ -2176,7 +2241,7 @@ fun LiveStreamScreen(
                     onClick = {
                         onRecord(
                             source, recResolution, recFps, recBitrateKbps,
-                            recCodec, effectiveRecAudioSource, recSaveLocation
+                            recCodec, effectiveRecAudioSource, recSaveLocation, recOrientation
                         )
                     },
                     enabled = !recordStarting,
