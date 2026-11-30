@@ -93,6 +93,8 @@ class MainActivity : ComponentActivity() {
     private var showLivestreamSetup by mutableStateOf(false)
     private var goLiveError by mutableStateOf<String?>(null)
     private var goLiveStarting by mutableStateOf(false)
+    private var recordStarting by mutableStateOf(false)
+    private var pendingAction = "stream"
     private var pendingYoutubeUrl = ""
     private var pendingYoutubeKey = ""
     private var pendingAudioSource = StreamService.AUDIO_MIC
@@ -256,22 +258,36 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         goLiveStarting = false
+        recordStarting = false
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            startStreamService(
-                youtubeUrl = pendingYoutubeUrl,
-                youtubeKey = pendingYoutubeKey,
-                source = StreamService.SOURCE_SCREEN,
-                quality = pendingQuality,
-                bitrateKbps = pendingBitrateKbps,
-                audioSource = pendingAudioSource,
-                resultCode = result.resultCode,
-                resultData = result.data
-            )
+            if (pendingAction == "record") {
+                startRecordService(
+                    source = StreamService.SOURCE_SCREEN,
+                    quality = pendingQuality,
+                    bitrateKbps = pendingBitrateKbps,
+                    audioSource = pendingAudioSource,
+                    resultCode = result.resultCode,
+                    resultData = result.data
+                )
+            } else {
+                startStreamService(
+                    youtubeUrl = pendingYoutubeUrl,
+                    youtubeKey = pendingYoutubeKey,
+                    source = StreamService.SOURCE_SCREEN,
+                    quality = pendingQuality,
+                    bitrateKbps = pendingBitrateKbps,
+                    audioSource = pendingAudioSource,
+                    resultCode = result.resultCode,
+                    resultData = result.data
+                )
+            }
         } else {
+            val retryHint = if (pendingAction == "record") "Tap Record to try again." else "Tap Go live to try again."
             StreamService.updateState {
                 it.copy(
                     isStreaming = false,
-                    error = "Screen capture permission was denied. Tap Go live to try again."
+                    isRecording = false,
+                    error = "Screen capture permission was denied. $retryHint"
                 )
             }
         }
@@ -331,6 +347,7 @@ class MainActivity : ComponentActivity() {
                             savedBroadcast = savedBroadcast,
                             goLiveError = goLiveError,
                             goLiveStarting = goLiveStarting,
+                            recordStarting = recordStarting,
                             onModeChange = { mode ->
                                 streamMode = mode
                                 saveStreamMode(mode)
@@ -376,6 +393,9 @@ class MainActivity : ComponentActivity() {
                             onGoLiveYouTube = { source, quality, bitrateKbps, audioSource ->
                                 goLiveYouTube(source, quality, bitrateKbps, audioSource)
                             },
+                            onRecord = { source, quality, bitrateKbps, audioSource ->
+                                beginRecording(source, quality, bitrateKbps, audioSource)
+                            },
                             onStop = {
                                 val intent = Intent(this, StreamService::class.java).apply {
                                     action = StreamService.ACTION_STOP
@@ -399,6 +419,7 @@ class MainActivity : ComponentActivity() {
     ) {
         // S1: never start a stream over cleartext RTMP for a YouTube host.
         val secureUrl = YouTubeLiveManager.toRtmps(youtubeUrl)
+        pendingAction = "stream"
         if (source == StreamService.SOURCE_SCREEN) {
             pendingYoutubeUrl = secureUrl
             pendingYoutubeKey = youtubeKey
@@ -461,6 +482,56 @@ class MainActivity : ComponentActivity() {
             action = StreamService.ACTION_START
             putExtra(StreamService.EXTRA_YOUTUBE_URL, youtubeUrl)
             putExtra(StreamService.EXTRA_YOUTUBE_KEY, youtubeKey)
+            putExtra(StreamService.EXTRA_SOURCE, source)
+            putExtra(StreamService.EXTRA_QUALITY, quality)
+            putExtra(StreamService.EXTRA_BITRATE, bitrateKbps)
+            putExtra(StreamService.EXTRA_AUDIO_SOURCE, audioSource)
+            if (source == StreamService.SOURCE_SCREEN) {
+                putExtra(StreamService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(StreamService.EXTRA_RESULT_DATA, resultData)
+            }
+        }
+        ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun beginRecording(
+        source: String,
+        quality: String,
+        bitrateKbps: Int,
+        audioSource: String
+    ) {
+        if (recordStarting) return
+        recordStarting = true
+        pendingAction = "record"
+        if (source == StreamService.SOURCE_SCREEN) {
+            pendingQuality = quality
+            pendingBitrateKbps = bitrateKbps
+            pendingAudioSource = audioSource
+            val manager = getSystemService(
+                Context.MEDIA_PROJECTION_SERVICE
+            ) as MediaProjectionManager
+            screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+        } else {
+            startRecordService(
+                source = StreamService.SOURCE_CAMERA,
+                quality = quality,
+                bitrateKbps = bitrateKbps,
+                audioSource = audioSource
+            )
+            recordStarting = false
+        }
+    }
+
+    private fun startRecordService(
+        source: String,
+        quality: String = StreamService.QUALITY_720P60,
+        bitrateKbps: Int = 0,
+        audioSource: String = StreamService.AUDIO_MIC,
+        resultCode: Int = 0,
+        resultData: Intent? = null
+    ) {
+        val intent = Intent(this, StreamService::class.java).apply {
+            action = StreamService.ACTION_RECORD
             putExtra(StreamService.EXTRA_SOURCE, source)
             putExtra(StreamService.EXTRA_QUALITY, quality)
             putExtra(StreamService.EXTRA_BITRATE, bitrateKbps)
@@ -895,6 +966,7 @@ fun LiveStreamScreen(
     savedBroadcast: SavedBroadcast? = null,
     goLiveError: String? = null,
     goLiveStarting: Boolean = false,
+    recordStarting: Boolean = false,
     onModeChange: (String) -> Unit = {},
     onConnectMethodChange: (String) -> Unit = {},
     onAudioSourceChange: (String) -> Unit = {},
@@ -907,6 +979,7 @@ fun LiveStreamScreen(
     onRequestPermissions: () -> Unit,
     onStart: (String, String, String, String, Int, String) -> Unit,
     onGoLiveYouTube: (String, String, Int, String) -> Unit = { _, _, _, _ -> },
+    onRecord: (String, String, Int, String) -> Unit = { _, _, _, _ -> },
     onStop: () -> Unit
 ) {
     val state by StreamService.state.collectAsState()
@@ -931,6 +1004,7 @@ fun LiveStreamScreen(
     val bitrateMbps = bitrateText.toIntOrNull() ?: 0
     val bitrateKbps = (bitrateMbps * 1000).coerceIn(2000, 20000)
     val live = state.isStreaming
+    val recording = state.isRecording
     val liveSource = state.source
     val qualityLabel = if (state.quality == StreamService.QUALITY_1080P30) "1920×1080 @ 30fps" else "1280×720 @ 60fps"
 
@@ -968,6 +1042,22 @@ fun LiveStreamScreen(
                         color = AccentRed
                     )
                 }
+            } else if (recording) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .background(AccentRed.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    PulsingDot()
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "REC",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AccentRed
+                    )
+                }
             } else {
                 Text(
                     text = "YouTube",
@@ -988,7 +1078,7 @@ fun LiveStreamScreen(
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text(
-                    text = if (live) "You're live" else "Ready to go live",
+                    text = if (live) "You're live" else if (recording) "Recording" else "Ready to go live",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextPrimary
@@ -1001,6 +1091,9 @@ fun LiveStreamScreen(
                         } else {
                             "Streaming to YouTube · $qualityLabel"
                         }
+                    } else if (recording) {
+                        "Saving to Movies/LiveStream · $qualityLabel" +
+                            (state.recordingFileName?.let { " · $it" } ?: "")
                     } else if (source == StreamService.SOURCE_SCREEN) {
                         "Your screen will be captured — start your game after going live."
                     } else {
@@ -1055,10 +1148,30 @@ fun LiveStreamScreen(
                         )
                     }
                 }
+                if (recording) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        StatItem(
+                            label = "Duration",
+                            value = formatDuration(state.recordingDurationMs),
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatItem(
+                            label = "File size",
+                            value = formatBytes(state.recordingBytes),
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatItem(
+                            label = "Source",
+                            value = if (state.source == StreamService.SOURCE_SCREEN) "Screen" else "Camera",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
-        if (!live) {
+        if (!live && !recording) {
             Column {
                 Text(
                     text = "Quality",
@@ -1096,7 +1209,7 @@ fun LiveStreamScreen(
             Spacer(Modifier.height(20.dp))
         }
 
-        if (!live) {
+        if (!live && !recording) {
             Column {
                 StreamField(
                     value = bitrateText,
@@ -1124,7 +1237,7 @@ fun LiveStreamScreen(
             Spacer(Modifier.height(20.dp))
         }
 
-        if (!live) {
+        if (!live && !recording) {
             Column {
                 Text(
                     text = "Source",
@@ -1155,7 +1268,7 @@ fun LiveStreamScreen(
             }
         }
 
-        if (!live) {
+        if (!live && !recording) {
             Column {
                 Text(
                     text = "Sound",
@@ -1214,7 +1327,7 @@ fun LiveStreamScreen(
             }
         }
 
-        if (!live) {
+        if (!live && !recording) {
             Column {
                 Text(
                     text = "Stream to",
@@ -1449,6 +1562,20 @@ fun LiveStreamScreen(
             ) {
                 Text("Stop streaming", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
+        } else if (recording) {
+            Button(
+                onClick = onStop,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CardBg,
+                    contentColor = AccentRed
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+            ) {
+                Text("Stop recording", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            }
         } else if (!permissionsGranted) {
             Button(
                 onClick = onRequestPermissions,
@@ -1531,6 +1658,35 @@ fun LiveStreamScreen(
             }
         }
 
+        if (!live && !recording && permissionsGranted) {
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = { onRecord(source, quality, bitrateKbps, effectiveAudioSource) },
+                enabled = !recordStarting,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = FieldBg,
+                    contentColor = TextPrimary,
+                    disabledContainerColor = FieldBg.copy(alpha = 0.5f),
+                    disabledContentColor = TextPrimary.copy(alpha = 0.6f)
+                ),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+            ) {
+                Text(
+                    text = if (recordStarting) "Starting…" else "Record",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Text(
+                text = "Saves a video to Movies/LiveStream — no need to go live.",
+                fontSize = 13.sp,
+                color = TextSecondary
+            )
+        }
+
         state.error?.let { error ->
             Text(
                 text = error,
@@ -1539,6 +1695,19 @@ fun LiveStreamScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(AccentRed.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                    .padding(12.dp)
+            )
+        }
+
+        state.recordingSaved?.let { saved ->
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = saved,
+                fontSize = 13.sp,
+                color = TextPrimary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(CardBg, RoundedCornerShape(12.dp))
                     .padding(12.dp)
             )
         }
@@ -1559,4 +1728,13 @@ private fun formatBytes(bytes: Long): String {
     val mb = kb / 1024.0
     if (mb < 1024) return "%.1f MB".format(mb)
     return "%.2f GB".format(mb / 1024.0)
+}
+
+private fun formatDuration(durationMs: Long): String {
+    val totalSeconds = durationMs / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
+    else "%d:%02d".format(minutes, seconds)
 }
