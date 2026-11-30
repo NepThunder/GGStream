@@ -20,7 +20,6 @@ data class SavedBroadcast(
 )
 
 object YouTubeLiveManager {
-    private const val PREFS = "stream_prefs"
     private const val KEY_BROADCAST_ID = "yt_broadcast_id"
     private const val KEY_BROADCAST_TITLE = "yt_broadcast_title"
     private const val KEY_BROADCAST_DESC = "yt_broadcast_desc"
@@ -34,10 +33,31 @@ object YouTubeLiveManager {
     const val PRIVACY_PRIVATE = "private"
     const val DEFAULT_TITLE = "Live stream"
 
+    /**
+     * S1: YouTube ingest must use RTMPS. The API returns a cleartext
+     * `rtmp://a.rtmp.youtube.com/...` address; rewrite it to
+     * `rtmps://a.rtmps.youtube.com/...` before it is saved or used.
+     * Non-YouTube hosts are left untouched.
+     */
+    fun toRtmps(url: String): String {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("rtmp://")) return trimmed
+        val rest = trimmed.removePrefix("rtmp://")
+        val hostEnd = rest.indexOfFirst { it == '/' || it == ':' }
+        val host = if (hostEnd == -1) rest else rest.substring(0, hostEnd)
+        val tail = if (hostEnd == -1) "" else rest.substring(hostEnd)
+        if (!host.endsWith(".rtmp.youtube.com")) return trimmed
+        val secureHost = host.replace(".rtmp.youtube.com", ".rtmps.youtube.com")
+        // Drop an explicit :1935 port; RTMPS defaults to 443.
+        val secureTail = if (tail.startsWith(":1935")) tail.removePrefix(":1935") else tail
+        return "rtmps://$secureHost$secureTail"
+    }
+
     fun getSavedBroadcast(context: Context): SavedBroadcast? {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val prefs = SecurePrefs.prefs(context)
         val id = prefs.getString(KEY_BROADCAST_ID, null) ?: return null
-        val rtmpUrl = prefs.getString(KEY_BROADCAST_RTMP, null) ?: return null
+        val rawRtmpUrl = prefs.getString(KEY_BROADCAST_RTMP, null) ?: return null
+        val rtmpUrl = toRtmps(rawRtmpUrl)
         val streamKey = prefs.getString(KEY_BROADCAST_KEY, null) ?: return null
         return SavedBroadcast(
             id = id,
@@ -51,7 +71,7 @@ object YouTubeLiveManager {
     }
 
     fun clearBroadcast(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        SecurePrefs.prefs(context).edit()
             .remove(KEY_BROADCAST_ID)
             .remove(KEY_BROADCAST_TITLE)
             .remove(KEY_BROADCAST_DESC)
@@ -63,7 +83,7 @@ object YouTubeLiveManager {
     }
 
     private fun saveBroadcast(context: Context, broadcast: SavedBroadcast) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        SecurePrefs.prefs(context).edit()
             .putString(KEY_BROADCAST_ID, broadcast.id)
             .putString(KEY_BROADCAST_TITLE, broadcast.title)
             .putString(KEY_BROADCAST_DESC, broadcast.description)
@@ -146,7 +166,7 @@ object YouTubeLiveManager {
                 auth = auth
             ).items
             val ingestion = streams.firstOrNull()?.cdn?.ingestionInfo
-            val rtmpUrl = ingestion?.ingestionAddress
+            val rtmpUrl = ingestion?.ingestionAddress?.let { toRtmps(it) }
             val streamKey = ingestion?.streamName
             if (rtmpUrl.isNullOrBlank() || streamKey.isNullOrBlank()) {
                 return@withContext Result.failure(
@@ -214,7 +234,7 @@ object YouTubeLiveManager {
             val streamId = stream.id
                 ?: return@withContext Result.failure(Exception("YouTube did not return a stream id"))
             val ingestion = stream.cdn?.ingestionInfo
-            val rtmpUrl = ingestion?.ingestionAddress
+            val rtmpUrl = ingestion?.ingestionAddress?.let { toRtmps(it) }
             val streamKey = ingestion?.streamName
             if (rtmpUrl.isNullOrBlank() || streamKey.isNullOrBlank()) {
                 return@withContext Result.failure(

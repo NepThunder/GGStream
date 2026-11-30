@@ -56,7 +56,8 @@ object ChatManager {
                         ?: sn.thumbnails?.default?.url
                         ?: sn.thumbnails?.high?.url
                 )
-                Log.d("ChatManager", "Channel fetched: $title ${sn.customUrl}")
+                // S11: log only that the channel was fetched, never its title/handle.
+                Log.d("ChatManager", "Channel fetched")
             } else {
                 Log.w("ChatManager", "channels.list returned no channel")
             }

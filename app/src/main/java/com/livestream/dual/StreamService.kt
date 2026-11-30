@@ -564,7 +564,7 @@ class StreamService : Service() {
     }
 
     private fun startChatIfEnabled() {
-        val enabled = getSharedPreferences("stream_prefs", MODE_PRIVATE)
+        val enabled = SecurePrefs.prefs(this)
             .getBoolean("chat_overlay_enabled", true)
         if (!enabled) { Log.d("StreamService", "chat disabled in prefs"); return }
         if (!YouTubeAuth.isSignedIn(this)) { Log.d("StreamService", "chat not starting: not signed in"); return }
