@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
     private var savedBroadcast by mutableStateOf<SavedBroadcast?>(null)
     private var showLivestreamSetup by mutableStateOf(false)
     private var goLiveError by mutableStateOf<String?>(null)
+    private var goLiveStarting by mutableStateOf(false)
     private var pendingYoutubeUrl = ""
     private var pendingYoutubeKey = ""
     private var pendingQuality = StreamService.QUALITY_720P60
@@ -216,6 +217,7 @@ class MainActivity : ComponentActivity() {
     private val screenCaptureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        goLiveStarting = false
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             startStreamService(
                 youtubeUrl = pendingYoutubeUrl,
@@ -280,6 +282,7 @@ class MainActivity : ComponentActivity() {
                             streamMode = streamMode,
                             savedBroadcast = savedBroadcast,
                             goLiveError = goLiveError,
+                            goLiveStarting = goLiveStarting,
                             onModeChange = { mode ->
                                 streamMode = mode
                                 saveStreamMode(mode)
@@ -306,7 +309,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onRequestPermissions = { requestPermissionsIfNeeded() },
                             onStart = { youtubeUrl, youtubeKey, source, quality, bitrateKbps ->
+                                if (goLiveStarting) return@LiveStreamScreen
                                 goLiveError = null
+                                goLiveStarting = true
                                 saveStreamSettings(youtubeKey, quality, bitrateKbps)
                                 beginGoLive(youtubeUrl, youtubeKey, source, quality, bitrateKbps)
                             },
@@ -350,31 +355,32 @@ class MainActivity : ComponentActivity() {
                 quality = quality,
                 bitrateKbps = bitrateKbps
             )
+            goLiveStarting = false
         }
     }
 
     private fun goLiveYouTube(source: String, quality: String, bitrateKbps: Int) {
+        if (goLiveStarting) return
         if (!YouTubeAuth.isSignedIn(this)) {
             goLiveError = "Connect YouTube first, or switch to RTMP and enter a stream key."
             return
         }
-        goLiveError = null
-        lifecycleScope.launch {
-            val result = YouTubeLiveManager.ensureBroadcastForGoLive(this@MainActivity)
-            result.onSuccess { broadcast ->
-                savedBroadcast = broadcast
-                beginGoLive(
-                    youtubeUrl = broadcast.rtmpUrl,
-                    youtubeKey = broadcast.streamKey,
-                    source = source,
-                    quality = quality,
-                    bitrateKbps = bitrateKbps
-                )
-            }
-            result.onFailure { e ->
-                goLiveError = e.message ?: "Could not set up the YouTube livestream."
-            }
+        val broadcast = savedBroadcast ?: YouTubeLiveManager.getSavedBroadcast(this)
+        if (broadcast == null) {
+            goLiveError =
+                "Set up your livestream first — add a title, description and thumbnail."
+            return
         }
+        goLiveError = null
+        goLiveStarting = true
+        savedBroadcast = broadcast
+        beginGoLive(
+            youtubeUrl = broadcast.rtmpUrl,
+            youtubeKey = broadcast.streamKey,
+            source = source,
+            quality = quality,
+            bitrateKbps = bitrateKbps
+        )
     }
 
     private fun startStreamService(
@@ -719,6 +725,7 @@ fun LiveStreamScreen(
     streamMode: String = StreamService.STREAM_MODE_RTMP,
     savedBroadcast: SavedBroadcast? = null,
     goLiveError: String? = null,
+    goLiveStarting: Boolean = false,
     onModeChange: (String) -> Unit = {},
     onOpenLivestreamSetup: () -> Unit = {},
     onClearBroadcast: () -> Unit = {},
@@ -1073,7 +1080,7 @@ fun LiveStreamScreen(
                         }
                     } else {
                         Text(
-                            text = "No livestream set up yet. Set the title, description and thumbnail now — or just go live and one is created for you.",
+                            text = "No livestream set up yet. Set the title, description and thumbnail first — Go live needs a livestream.",
                             fontSize = 13.sp,
                             color = TextSecondary
                         )
@@ -1159,7 +1166,7 @@ fun LiveStreamScreen(
         } else if (streamMode == StreamService.STREAM_MODE_YOUTUBE) {
             Button(
                 onClick = { onGoLiveYouTube(source, quality, bitrateKbps) },
-                enabled = ytSignedIn,
+                enabled = ytSignedIn && savedBroadcast != null && !goLiveStarting,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,
                     contentColor = Color.White,
@@ -1172,7 +1179,12 @@ fun LiveStreamScreen(
                     .height(56.dp)
             ) {
                 Text(
-                    text = if (ytSignedIn) "Go live" else "Connect YouTube to go live",
+                    text = when {
+                        goLiveStarting -> "Starting…"
+                        !ytSignedIn -> "Connect YouTube to go live"
+                        savedBroadcast == null -> "Set up livestream to go live"
+                        else -> "Go live"
+                    },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1192,7 +1204,7 @@ fun LiveStreamScreen(
         } else {
             Button(
                 onClick = { onStart(youtubeUrl, youtubeKey, source, quality, bitrateKbps) },
-                enabled = youtubeKey.isNotBlank(),
+                enabled = youtubeKey.isNotBlank() && !goLiveStarting,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,
                     contentColor = Color.White,
@@ -1204,7 +1216,11 @@ fun LiveStreamScreen(
                     .fillMaxWidth()
                     .height(56.dp)
             ) {
-                Text("Go live", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = if (goLiveStarting) "Starting…" else "Go live",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
 
