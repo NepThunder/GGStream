@@ -119,15 +119,29 @@ impl Mp4Recorder {
 
     /// Adds the video track from the encoder's VPS/SPS/PPS (without start
     /// codes). The hvcC record is built from the SPS's profile/tier/level,
-    /// chroma and bit-depth fields plus the three parameter sets. A failure
-    /// (for example headers arriving after the first fragment was flushed)
-    /// just leaves the recording video-less instead of failing it.
+    /// chroma and bit-depth fields plus the three parameter sets. If the SPS
+    /// cannot be parsed (an encoder variant the parser does not cover), the
+    /// track is still added with the encoder's configured profile (Main,
+    /// 4:2:0, 8-bit) so the recording is not lost; the real VPS/SPS/PPS
+    /// bytes are stored in the hvcC arrays.
     pub fn add_video_track_hevc(&mut self, vps: &[u8], sps: &[u8], pps: &[u8]) {
         if self.video_track.is_some() || self.error.is_some() {
             return;
         }
-        let Some(info) = hevc_params::parse_sps(sps) else {
-            return;
+        let info = match hevc_params::parse_sps(sps) {
+            Some(info) => info,
+            None => hevc_params::HevcSpsInfo {
+                general_profile_space: 0,
+                general_tier_flag: false,
+                general_profile_idc: 1,
+                general_profile_compatibility_flags: 0x6000_0000,
+                general_constraint_indicator_flags: 0x9000_0000_0000,
+                general_level_idc: 120,
+                num_temporal_layers: 1,
+                chroma_format_idc: 1,
+                bit_depth_luma: 8,
+                bit_depth_chroma: 8,
+            },
         };
         let cfg = HevcConfig {
             general_profile_space: info.general_profile_space,
