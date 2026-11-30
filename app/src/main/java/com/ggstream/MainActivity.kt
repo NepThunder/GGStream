@@ -9,6 +9,7 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Log
@@ -88,6 +89,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var permissionsGranted by mutableStateOf(false)
+    private var batteryUnrestricted by mutableStateOf(true)
     private var ytSignedIn by mutableStateOf(false)
     private var ytChannel by mutableStateOf<ChatManager.ChannelInfo?>(null)
     private var overlayGranted by mutableStateOf(false)
@@ -466,6 +468,8 @@ class MainActivity : ComponentActivity() {
                                 saveChatEnabled(enabled)
                             },
                             onRequestPermissions = { requestPermissionsIfNeeded() },
+                            batteryUnrestricted = batteryUnrestricted,
+                            onRequestBatteryUnrestricted = { requestBatteryUnrestricted() },
                             onStart = { youtubeUrl, youtubeKey, source, quality, bitrateKbps, audioSource ->
                                 if (goLiveStarting) return@LiveStreamScreen
                                 goLiveError = null
@@ -650,8 +654,28 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         checkPermissions()
+        checkBatteryUnrestricted()
         refreshChatState()
         checkSavedBroadcastFinished()
+    }
+
+    private fun checkBatteryUnrestricted() {
+        val powerManager = getSystemService(POWER_SERVICE) as? PowerManager
+        batteryUnrestricted = powerManager?.isIgnoringBatteryOptimizations(packageName) ?: true
+    }
+
+    private fun requestBatteryUnrestricted() {
+        try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun checkSavedBroadcastFinished() {
@@ -1091,6 +1115,8 @@ fun LiveStreamScreen(
     onAllowOverlay: () -> Unit = {},
     onToggleChat: (Boolean) -> Unit = {},
     onRequestPermissions: () -> Unit,
+    batteryUnrestricted: Boolean = true,
+    onRequestBatteryUnrestricted: () -> Unit = {},
     onStart: (String, String, String, String, Int, String) -> Unit,
     onGoLiveYouTube: (String, String, Int, String) -> Unit = { _, _, _, _ -> },
     onRecord: (String, String, Int, Int, String, String, String, String) -> Unit = { _, _, _, _, _, _, _, _ -> },
@@ -1855,6 +1881,44 @@ fun LiveStreamScreen(
         }
 
         if (mainTab == "record") {
+            if (!batteryUnrestricted) {
+                Surface(
+                    color = CardBg,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text(
+                            text = "Keep recordings from stopping",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Android may stop a long recording to save battery. Allow unrestricted battery use so a recording is never lost.",
+                            fontSize = 13.sp,
+                            color = TextSecondary
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = onRequestBatteryUnrestricted,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentRed,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Text(
+                                text = "Allow unrestricted battery",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
             Surface(
                 color = CardBg,
                 shape = RoundedCornerShape(20.dp),
