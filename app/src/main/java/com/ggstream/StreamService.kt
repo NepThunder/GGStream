@@ -275,6 +275,7 @@ class StreamService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Diagnostics.init(this)
         createNotificationChannel()
     }
 
@@ -669,6 +670,9 @@ class StreamService : Service() {
     ) {
         val quality = resolveQuality(qualityName, bitrateKbps)
         updateState { it.copy(quality = qualityName) }
+        Diagnostics.currentMode = "streaming"
+        Diagnostics.currentDetail = "$qualityName ${quality.width}x${quality.height}@${quality.fps} ${quality.bitrateKbps}kbps"
+        Diagnostics.logEvent("stream started: $qualityName ${quality.width}x${quality.height}@${quality.fps} ${quality.bitrateKbps}kbps")
         try {
             if (!loadNativeLib()) {
                 stopStreaming()
@@ -870,6 +874,9 @@ class StreamService : Service() {
             label = "${width}×${height} @ ${fps}fps"
         )
         updateState { it.copy(quality = "${resolution}_${fps}") }
+        Diagnostics.currentMode = "recording"
+        Diagnostics.currentDetail = "${width}x${height}@${fps} ${bitrateKbps}kbps $codec"
+        Diagnostics.logEvent("recording started: ${width}x${height}@${fps} ${bitrateKbps}kbps $codec")
         try {
             if (!loadNativeLib()) {
                 stopStreaming()
@@ -1367,6 +1374,9 @@ class StreamService : Service() {
     }
 
     private fun stopStreaming() {
+        Diagnostics.logEvent("stopped (was ${Diagnostics.currentMode})")
+        Diagnostics.currentMode = "idle"
+        Diagnostics.currentDetail = ""
         adaptiveJob?.cancel()
         adaptiveJob = null
         restoreNormalCapture()
