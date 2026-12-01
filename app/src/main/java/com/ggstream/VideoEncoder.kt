@@ -127,6 +127,30 @@ class VideoEncoder(
         }
     }
 
+    fun suspendEncoding(): Boolean {
+        val codec = codec ?: return false
+        return try {
+            val params = Bundle()
+            params.putInt(MediaCodec.PARAMETER_KEY_SUSPEND, 1)
+            codec.setParameters(params)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun resumeEncoding(): Boolean {
+        val codec = codec ?: return false
+        return try {
+            val params = Bundle()
+            params.putInt(MediaCodec.PARAMETER_KEY_SUSPEND, 0)
+            codec.setParameters(params)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun stop() {
         running = false
         lastOutput = null
