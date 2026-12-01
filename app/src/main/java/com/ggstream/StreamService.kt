@@ -176,6 +176,14 @@ class StreamService : Service() {
         fun updateLiveStats(transform: (LiveStats) -> LiveStats) {
             _liveStats.value = transform(_liveStats.value)
         }
+
+        // Set by MainActivity onResume/onPause. When false, the stats job
+        // still logs the DIAG line but skips the liveStats StateFlow update,
+        // so Compose does not recompose the stats rows while the UI is in
+        // the background and nobody can see them. The main thread stayed
+        // at ~14% with the UI in the background because the every-2 s
+        // recomposition kept running; this is what idles it.
+        @Volatile var uiForeground: Boolean = false
     }
 
     private val scopeJob = Job()
@@ -745,17 +753,23 @@ class StreamService : Service() {
                             prevYoutubeState = ytState
                         }
                         // Stats go to their own flow (2 s cadence) so the
-                        // Live tab does not recompose every second.
-                        updateLiveStats {
-                            it.copy(
-                                youtubeState = ytState,
-                                youtubeBytes = stats.youtube.bytesSent.toLong(),
-                                audioFrames = stats.audioFramesSent.toLong(),
-                                youtubeVideoFrames = stats.youtube.videoFramesSent.toLong(),
-                                youtubeDropped = stats.youtube.droppedPackets.toLong(),
-                                youtubeReconnects = stats.youtube.reconnectAttempts.toLong(),
-                                youtubeLastError = stats.youtube.lastError
-                            )
+                        // Live tab does not recompose every second. Skip the
+                        // update entirely while the UI is in the background:
+                        // nobody can see the stats, and the recomposition
+                        // was keeping the main thread at ~14% with the app
+                        // on the home screen. The DIAG log below still runs.
+                        if (uiForeground) {
+                            updateLiveStats {
+                                it.copy(
+                                    youtubeState = ytState,
+                                    youtubeBytes = stats.youtube.bytesSent.toLong(),
+                                    audioFrames = stats.audioFramesSent.toLong(),
+                                    youtubeVideoFrames = stats.youtube.videoFramesSent.toLong(),
+                                    youtubeDropped = stats.youtube.droppedPackets.toLong(),
+                                    youtubeReconnects = stats.youtube.reconnectAttempts.toLong(),
+                                    youtubeLastError = stats.youtube.lastError
+                                )
+                            }
                         }
                         val now = SystemClock.elapsedRealtime()
                         if (now - lastDiagAtMs >= 5000) {
