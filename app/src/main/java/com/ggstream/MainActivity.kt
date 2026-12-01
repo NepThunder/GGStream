@@ -368,7 +368,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Diagnostics.init(this)
+        // Diagnostics disabled 2026-12-01 (main-thread overhead check).
+        // Uncomment to re-enable the always-on crash/ANR reporter.
+        // Diagnostics.init(this)
         GGTheme.load(this)
         checkPermissions()
         requestPermissionsIfNeeded()
