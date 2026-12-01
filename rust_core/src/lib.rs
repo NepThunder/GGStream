@@ -433,12 +433,14 @@ pub fn start_recording(
 
 /// Stops the recording, finalizes the file and returns its stats. The `error`
 /// field carries a write failure if the recording degraded partway.
-pub fn stop_recording() -> Result<RecordingStats, StreamError> {
+/// `video_end_ms` is the recording endpoint on the video timeline; the final
+/// video sample is extended to it (see `Mp4Recorder::finish`).
+pub fn stop_recording(video_end_ms: u32) -> Result<RecordingStats, StreamError> {
     let recorder = ACTIVE_RECORDER.lock().unwrap().take();
     let Some(recorder) = recorder else {
         return Err(StreamError::NotRecording);
     };
-    Ok(to_recording_stats(recorder.finish(), false))
+    Ok(to_recording_stats(recorder.finish(video_end_ms), false))
 }
 
 pub fn is_recording() -> bool {

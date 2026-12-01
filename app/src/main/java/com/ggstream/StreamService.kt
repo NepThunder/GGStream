@@ -192,14 +192,32 @@ class StreamService : Service() {
     private var recordingFileName: String? = null
     private var recordingStartedAtMs: Long = 0
     private enum class AdaptiveState { ACTIVE, SUSPENDED, PROBING }
+    // Cross-thread state: the adaptive job runs on Dispatchers.IO and the
+    // MediaCodec output callbacks run on the codec callback thread. These
+    // fields are @Volatile so each side promptly observes the other's
+    // writes. Volatile does not make multi-field transitions atomic; the
+    // state machine tolerates that because it re-checks every 100 ms and
+    // each transition is idempotent, so a torn read only delays a
+    // transition by one poll cycle and cannot corrupt the recording.
+    @Volatile
     private var adaptiveState = AdaptiveState.ACTIVE
+    @Volatile
     private var adaptiveSuspendVerified: Boolean? = null
+    @Volatile
     private var adaptiveSuspendedAtMs: Long = 0L
+    @Volatile
     private var adaptiveNextProbeAtMs: Long = 0L
+    @Volatile
     private var adaptiveProbeDeadlineMs: Long = 0L
+    @Volatile
     private var adaptiveProbeBaselineMs: Long = 0L
+    @Volatile
     private var lastNonKeyframeAtMs: Long = 0L
     private var adaptiveJob: Job? = null
+    @Volatile
+    private var lastVideoRelMs: Long = 0L
+    @Volatile
+    private var lastVideoFrameAtMs: Long = 0L
     private var chatOverlay: ChatOverlay? = null
     private var chatAvailable = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -439,6 +457,8 @@ class StreamService : Service() {
     ): Pair<VideoEncoder, AudioEncoder> {
         videoPtsBaseUs = -1L
         audioPtsBaseUs = -1L
+        lastVideoRelMs = 0L
+        lastVideoFrameAtMs = 0L
         videoFramesPushed.set(0)
         audioFramesPushed.set(0)
         streamStartedAtMs = SystemClock.elapsedRealtime()
@@ -454,6 +474,10 @@ class StreamService : Service() {
                 try {
                     if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
                     val relMs = ((ptsUs - videoPtsBaseUs) / 1000).coerceAtLeast(0)
+                    if (recording) {
+                        lastVideoRelMs = relMs
+                        lastVideoFrameAtMs = SystemClock.elapsedRealtime()
+                    }
                     if (recording && ENABLE_ADAPTIVE_RECORDING) {
                         val nowMs = SystemClock.elapsedRealtime()
                         if (!isKeyframe) lastNonKeyframeAtMs = nowMs
@@ -461,7 +485,11 @@ class StreamService : Service() {
                             nowMs - adaptiveSuspendedAtMs > ADAPTIVE_SUSPEND_GRACE_MS) {
                             Log.w("StreamService", "adaptive: frame arrived while suspended — encoder ignores suspend, disabling adaptive capture")
                             adaptiveSuspendVerified = false
-                            resumeAdaptiveIfNeeded()
+                            if (!restoreNormalCapture()) {
+                                mainHandler.post {
+                                    failRecording("Screen capture could not be restored after the encoder ignored suspend — recording stopped.")
+                                }
+                            }
                         }
                     }
                     val n = videoFramesPushed.incrementAndGet()
@@ -938,11 +966,9 @@ class StreamService : Service() {
             Log.i("StreamService", "adaptive: suspended encoder + detached VirtualDisplay surface")
         } catch (e: Exception) {
             Log.e("StreamService", "adaptive: suspend failed", e)
-            if (suspended) {
-                try {
-                    encoder.resumeEncoding()
-                } catch (_: Exception) {
-                }
+            if (suspended && !encoder.resumeEncoding()) {
+                failRecording("Video encoder could not be resumed after a failed suspend — recording stopped.")
+                return
             }
             adaptiveState = AdaptiveState.ACTIVE
         }
@@ -954,19 +980,12 @@ class StreamService : Service() {
         try {
             vd.setSurface(encoder.surface)
         } catch (e: Exception) {
-            Log.e("StreamService", "adaptive: probe reattach failed, disabling adaptive capture", e)
-            try {
-                encoder.resumeEncoding()
-            } catch (_: Exception) {
-            }
-            adaptiveSuspendVerified = false
-            adaptiveState = AdaptiveState.ACTIVE
+            Log.e("StreamService", "adaptive: probe reattach failed, stopping recording", e)
+            failRecording("Screen capture surface could not be reattached during a probe — recording stopped.")
             return
         }
         if (!encoder.resumeEncoding()) {
-            Log.w("StreamService", "adaptive: resumeEncoding failed during probe — disabling adaptive capture")
-            adaptiveSuspendVerified = false
-            adaptiveState = AdaptiveState.ACTIVE
+            failRecording("Video encoder could not be resumed during a probe — recording stopped.")
             return
         }
         encoder.requestSyncFrame()
@@ -976,22 +995,43 @@ class StreamService : Service() {
         Log.i("StreamService", "adaptive: probing for motion")
     }
 
-    private fun resumeAdaptiveIfNeeded() {
-        if (adaptiveState == AdaptiveState.SUSPENDED || adaptiveState == AdaptiveState.PROBING) {
-            try {
-                virtualDisplay?.setSurface(youtubeEncoder?.surface)
-            } catch (_: Exception) {
-            }
-            try {
-                youtubeEncoder?.resumeEncoding()
-            } catch (_: Exception) {
-            }
-            try {
-                youtubeEncoder?.requestSyncFrame()
-            } catch (_: Exception) {
-            }
+    private fun restoreNormalCapture(): Boolean {
+        if (adaptiveState != AdaptiveState.SUSPENDED && adaptiveState != AdaptiveState.PROBING) {
+            adaptiveState = AdaptiveState.ACTIVE
+            return true
         }
-        adaptiveState = AdaptiveState.ACTIVE
+        val encoder = youtubeEncoder
+        val vd = virtualDisplay
+        if (encoder == null || vd == null) return false
+        var surfaceOk = true
+        var encoderOk = true
+        try {
+            vd.setSurface(encoder.surface)
+        } catch (_: Exception) {
+            surfaceOk = false
+        }
+        try {
+            if (!encoder.resumeEncoding()) encoderOk = false
+        } catch (_: Exception) {
+            encoderOk = false
+        }
+        if (surfaceOk && encoderOk) {
+            try {
+                encoder.requestSyncFrame()
+            } catch (_: Exception) {
+            }
+            adaptiveState = AdaptiveState.ACTIVE
+            return true
+        }
+        return false
+    }
+
+    private fun failRecording(message: String) {
+        Log.e("StreamService", "adaptive: $message")
+        adaptiveSuspendVerified = false
+        updateState { it.copy(error = message) }
+        stopStreaming()
+        stopSelf()
     }
 
     private fun finalizeRecording(stats: RecordingStats?) {
@@ -1235,7 +1275,7 @@ class StreamService : Service() {
     private fun stopStreaming() {
         adaptiveJob?.cancel()
         adaptiveJob = null
-        resumeAdaptiveIfNeeded()
+        restoreNormalCapture()
         running.set(false)
         stopChat()
         statsJob?.cancel()
@@ -1300,7 +1340,12 @@ class StreamService : Service() {
         if (recording) {
             recording = false
             try {
-                finalizeRecording(stopRecording())
+                val videoEndMs = if (lastVideoFrameAtMs > 0L) {
+                    (lastVideoRelMs + (SystemClock.elapsedRealtime() - lastVideoFrameAtMs)).coerceAtLeast(0)
+                } else {
+                    0L
+                }
+                finalizeRecording(stopRecording(videoEndMs.toUInt()))
             } catch (e: Exception) {
                 Log.e("StreamService", "stop recording failed", e)
                 finalizeRecording(null)
