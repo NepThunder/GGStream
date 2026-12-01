@@ -22,7 +22,6 @@ class VideoEncoder(
     @Volatile
     private var running = false
     private var lastOutput: ByteArray? = null
-    private var lastSize: Int = -1
     private var lastRawSize: Int = -1
     private var lastRawHash: Int = 0
 
@@ -78,11 +77,9 @@ class VideoEncoder(
                             val nalus = splitAnnexB(data)
                             if (nalus.isNotEmpty()) onFormatChanged(nalus)
                         } else {
-                            val isDuplicate = data.contentEquals(lastOutput) ||
-                                (data.size == lastSize && data.size < 2048)
+                            val isDuplicate = data.contentEquals(lastOutput)
                             if (isKeyframe || !isDuplicate) {
                                 lastOutput = data
-                                lastSize = data.size
                                 onOutput(data, info.presentationTimeUs, isKeyframe)
                             }
                         }
@@ -133,7 +130,6 @@ class VideoEncoder(
     fun stop() {
         running = false
         lastOutput = null
-        lastSize = -1
         lastRawSize = -1
         lastRawHash = 0
         try {
