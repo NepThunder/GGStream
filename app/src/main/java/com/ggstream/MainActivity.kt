@@ -72,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -83,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -654,10 +656,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        StreamService.uiForeground = true
         checkPermissions()
         checkBatteryUnrestricted()
         refreshChatState()
         checkSavedBroadcastFinished()
+    }
+
+    override fun onPause() {
+        StreamService.uiForeground = false
+        super.onPause()
     }
 
     private fun checkBatteryUnrestricted() {
@@ -716,6 +724,22 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun PulsingDot() {
+    // Pause the animation while the UI is in the background: the infinite
+    // transition drives a recomposition every frame, and with the app on
+    // the home screen nobody can see the dot. A static dot is drawn
+    // instead, so the main thread is not kept busy by an invisible
+    // animation.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    if (!resumed) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .background(LiveRed, CircleShape)
+        )
+        return
+    }
     val transition = rememberInfiniteTransition(label = "live-dot")
     val alpha by transition.animateFloat(
         initialValue = 1f,
