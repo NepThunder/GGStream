@@ -45,6 +45,7 @@ pub struct Mp4Recorder {
     video_started: bool,
     video_first_ts_ms: Option<u32>,
     video_last_ts_ms: Option<u32>,
+    video_end_ms: Option<u32>,
     audio_first_ts_ms: Option<u32>,
     audio_last_ts_ms: Option<u32>,
     video_frames: u64,
@@ -78,6 +79,7 @@ impl Mp4Recorder {
             video_started: false,
             video_first_ts_ms: None,
             video_last_ts_ms: None,
+            video_end_ms: None,
             audio_first_ts_ms: None,
             audio_last_ts_ms: None,
             video_frames: 0,
@@ -317,7 +319,7 @@ impl Mp4Recorder {
     }
 
     pub fn stats(&self) -> RecorderStats {
-        let video_ms = match (self.video_first_ts_ms, self.video_last_ts_ms) {
+        let video_ms = match (self.video_first_ts_ms, self.video_end_ms.or(self.video_last_ts_ms)) {
             (Some(first), Some(last)) => last.saturating_sub(first) as u64,
             _ => 0,
         };
@@ -341,8 +343,11 @@ impl Mp4Recorder {
     /// last frame is extended to it, so a recording stopped while the
     /// encoder was suspended does not end the video track early. When the
     /// endpoint is at or before the last frame, the normal frame duration
-    /// is used instead.
+    /// is used instead. The endpoint is also recorded so `stats()` reports
+    /// the finalized video track duration rather than the last received
+    /// frame's timestamp.
     pub fn finish(mut self, video_end_ms: u32) -> RecorderStats {
+        self.video_end_ms = Some(video_end_ms);
         if let Some((prev_data, prev_ts, prev_cto, prev_key)) = self.pending_video.take() {
             if let Some(video_track) = self.video_track {
                 let duration = self.frame_duration_ticks(prev_ts, video_end_ms);
