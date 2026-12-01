@@ -945,14 +945,14 @@ private fun LiveChatCard(
     onToggleChat: (Boolean) -> Unit
 ) {
     Column {
-        Text(
-            text = "Live Chat",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = TextPrimary
-        )
-        Spacer(Modifier.height(14.dp))
         if (!overlayGranted) {
+            Text(
+                text = "Live Chat",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary
+            )
+            Spacer(Modifier.height(14.dp))
             Button(
                 onClick = onAllowOverlay,
                 colors = ButtonDefaults.buttonColors(
@@ -971,10 +971,19 @@ private fun LiveChatCard(
                 color = TextSecondary
             )
         } else {
-            SlidingOnOffToggle(
-                checked = chatEnabled,
-                onCheckedChange = onToggleChat
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Live Chat",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                SlidingOnOffToggle(
+                    checked = chatEnabled,
+                    onCheckedChange = onToggleChat
+                )
+            }
         }
     }
 }
