@@ -951,12 +951,6 @@ private fun LiveChatCard(
             fontWeight = FontWeight.SemiBold,
             color = TextPrimary
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Live chat floats over your game while streaming — read and reply without leaving the game.",
-            fontSize = 13.sp,
-            color = TextSecondary
-        )
         Spacer(Modifier.height(14.dp))
         if (!overlayGranted) {
             Button(
@@ -977,18 +971,10 @@ private fun LiveChatCard(
                 color = TextSecondary
             )
         } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Floating chat while live",
-                    fontSize = 14.sp,
-                    color = TextPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                SlidingOnOffToggle(
-                    checked = chatEnabled,
-                    onCheckedChange = onToggleChat
-                )
-            }
+            SlidingOnOffToggle(
+                checked = chatEnabled,
+                onCheckedChange = onToggleChat
+            )
         }
     }
 }
