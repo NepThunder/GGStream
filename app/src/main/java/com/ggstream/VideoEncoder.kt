@@ -27,10 +27,10 @@ class VideoEncoder(
     // Repeat the previous frame when no new frame arrives within this
     // interval (microseconds). A Surface-input encoder only outputs when
     // SurfaceFlinger delivers a new frame, so on a static screen it goes
-    // idle and YouTube gets no data. Live streaming sets this to the
-    // frame interval so the encoder keeps emitting at the target fps even
-    // when nothing changes. Recordings leave it at -1 (no repeat) so a
-    // static recording does not waste space on repeated frames.
+    // idle and YouTube gets no data. Live streaming sets this to 100 ms
+    // (the scrcpy-proven value) so the encoder keeps emitting ~10 fps
+    // even when nothing changes. Recordings leave it at -1 (no repeat)
+    // so a static recording does not waste space on repeated frames.
     private val repeatPreviousFrameAfterUs: Long = -1
 ) {
     private var codec: MediaCodec? = null

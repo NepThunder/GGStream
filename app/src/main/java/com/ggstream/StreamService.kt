@@ -672,13 +672,18 @@ class StreamService : Service() {
                 stopSelf()
                 return
             }
-            // Repeat the previous frame at the frame interval so a static
-            // screen still yields a steady output. Without this the
-            // Surface-input encoder goes idle when SurfaceFlinger delivers
-            // nothing new, and YouTube reports no data on a static screen.
+            // Repeat the previous frame so a static screen still yields
+            // a steady output. Without this the Surface-input encoder
+            // goes idle when SurfaceFlinger delivers nothing new, and
+            // YouTube reports no data on a static screen. 100 ms is the
+            // scrcpy-proven value: the exact frame interval (16-33 ms)
+            // was ignored by the QTI encoder on this device (static
+            // screen stayed at ~2-5 fps), so use the larger value the
+            // encoder is known to honour. This gives ~10 fps on a static
+            // screen, enough to keep YouTube fed.
             val (youtubeVideo, audio) = createEncoders(
                 quality,
-                repeatPreviousFrameAfterUs = 1_000_000L / quality.fps
+                repeatPreviousFrameAfterUs = 100_000L
             )
             youtubeEncoder = youtubeVideo
             audioEncoder = audio
