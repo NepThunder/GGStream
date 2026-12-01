@@ -21,6 +21,8 @@ class VideoEncoder(
     private var inputSurface: Surface? = null
     @Volatile
     private var running = false
+    private var lastOutput: ByteArray? = null
+    private var lastSize: Int = -1
 
     val surface: Surface
         get() = inputSurface ?: throw IllegalStateException("encoder not configured")
@@ -63,7 +65,13 @@ class VideoEncoder(
                             val nalus = splitAnnexB(data)
                             if (nalus.isNotEmpty()) onFormatChanged(nalus)
                         } else {
-                            onOutput(data, info.presentationTimeUs, isKeyframe)
+                            val isDuplicate = data.contentEquals(lastOutput) ||
+                                (data.size == lastSize && data.size < 2048)
+                            if (isKeyframe || !isDuplicate) {
+                                lastOutput = data
+                                lastSize = data.size
+                                onOutput(data, info.presentationTimeUs, isKeyframe)
+                            }
                         }
                     }
                 } catch (_: Exception) {
@@ -111,6 +119,8 @@ class VideoEncoder(
 
     fun stop() {
         running = false
+        lastOutput = null
+        lastSize = -1
         try {
             inputSurface?.release()
         } catch (_: Exception) {
