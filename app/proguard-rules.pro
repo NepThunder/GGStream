@@ -58,6 +58,16 @@
     @retrofit2.http.* <methods>;
 }
 
+# R8 missing-class warnings (safe to suppress — none of these exist or
+# are used on Android):
+# - com.google.errorprone.annotations.Immutable is a compile-time-only
+#   annotation referenced by Tink (security-crypto); it is not needed
+#   at runtime.
+# - java.awt.* is referenced by JNA's desktop AWT bridge
+#   (com.sun.jna.Native$AWT), which is never used on Android.
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn java.awt.**
+
 # App entry points (also declared in the manifest; kept explicitly so
 # R8 cannot strip the service/activity lifecycle methods).
 -keep class com.ggstream.MainActivity { *; }
