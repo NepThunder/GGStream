@@ -780,7 +780,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_uniffi_stream_core_fn_func_stop_dual_stream(uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_uniffi_stream_core_fn_func_stop_recording(uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_uniffi_stream_core_fn_func_stop_recording(`videoEndMs`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun ffi_uniffi_stream_core_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -978,7 +978,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_uniffi_stream_core_checksum_func_stop_dual_stream() != 26392.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_uniffi_stream_core_checksum_func_stop_recording() != 42473.toShort()) {
+    if (lib.uniffi_uniffi_stream_core_checksum_func_stop_recording() != 43320.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1898,11 +1898,11 @@ public object FfiConverterSequenceTypeLayerQuad: FfiConverterRustBuffer<List<Lay
     
     
 
-    @Throws(StreamException::class) fun `stopRecording`(): RecordingStats {
+    @Throws(StreamException::class) fun `stopRecording`(`videoEndMs`: kotlin.UInt): RecordingStats {
             return FfiConverterTypeRecordingStats.lift(
     uniffiRustCallWithError(StreamException) { _status ->
     UniffiLib.INSTANCE.uniffi_uniffi_stream_core_fn_func_stop_recording(
-        _status)
+        FfiConverterUInt.lower(`videoEndMs`),_status)
 }
     )
     }
