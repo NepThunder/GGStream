@@ -3,17 +3,16 @@ package com.ggstream
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
-import android.os.Handler
-import android.os.HandlerThread
+import android.util.Log
 
 class AudioEncoder(
     private val sampleRate: Int,
     private val bitrateKbps: Int,
     private val onOutput: (data: ByteArray, ptsUs: Long) -> Unit,
-    private val onFormatChanged: (asc: ByteArray) -> Unit
+    private val onFormatChanged: (asc: ByteArray) -> Unit,
+    private val onEncoderError: ((e: MediaCodec.CodecException) -> Unit)? = null
 ) {
     private var codec: MediaCodec? = null
-    private var drainThread: HandlerThread? = null
     @Volatile
     private var running = false
 
@@ -22,6 +21,56 @@ class AudioEncoder(
         format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateKbps * 1000)
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        codec.setCallback(object : MediaCodec.Callback() {
+            override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
+            }
+
+            override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
+                if (!running) {
+                    try {
+                        codec.releaseOutputBuffer(index, false)
+                    } catch (_: Exception) {
+                    }
+                    return
+                }
+                try {
+                    val buffer = codec.getOutputBuffer(index)
+                    if (buffer != null && info.size > 0) {
+                        val dup = buffer.duplicate()
+                        dup.position(info.offset)
+                        dup.limit(info.offset + info.size)
+                        val data = ByteArray(info.size)
+                        dup.get(data)
+                        onOutput(data, info.presentationTimeUs)
+                    }
+                } catch (e: Exception) {
+                    Log.e("AudioEncoder", "output buffer failed", e)
+                } finally {
+                    try {
+                        codec.releaseOutputBuffer(index, false)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+                if (!running) return
+                val asc = format.getByteBuffer("csd-0")?.let {
+                    val bytes = ByteArray(it.remaining())
+                    it.get(bytes)
+                    bytes
+                }
+                if (asc != null) onFormatChanged(asc)
+            }
+
+            override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
+                Log.e("AudioEncoder", "encoder error", e)
+                try {
+                    onEncoderError?.invoke(e)
+                } catch (_: Exception) {
+                }
+            }
+        })
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         this.codec = codec
     }
@@ -30,9 +79,6 @@ class AudioEncoder(
         val codec = codec ?: throw IllegalStateException("encoder not configured")
         running = true
         codec.start()
-        val thread = HandlerThread("audio-drain").apply { start() }
-        drainThread = thread
-        Handler(thread.looper).post { drainLoop() }
     }
 
     fun encode(pcm: ByteArray, ptsUs: Long) {
@@ -59,50 +105,8 @@ class AudioEncoder(
         }
     }
 
-    private fun drainLoop() {
-        val codec = codec ?: return
-        val info = MediaCodec.BufferInfo()
-        while (running) {
-            val index = try {
-                codec.dequeueOutputBuffer(info, 10_000)
-            } catch (_: Exception) {
-                break
-            }
-            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                val format = codec.outputFormat
-                val asc = format.getByteBuffer("csd-0")?.let {
-                    val bytes = ByteArray(it.remaining())
-                    it.get(bytes)
-                    bytes
-                }
-                if (asc != null) onFormatChanged(asc)
-                continue
-            }
-            if (index < 0) continue
-            try {
-                val buffer = codec.getOutputBuffer(index)
-                if (buffer != null && info.size > 0) {
-                    val dup = buffer.duplicate()
-                    dup.position(info.offset)
-                    dup.limit(info.offset + info.size)
-                    val data = ByteArray(info.size)
-                    dup.get(data)
-                    onOutput(data, info.presentationTimeUs)
-                }
-            } catch (_: Exception) {
-                break
-            } finally {
-                try {
-                    codec.releaseOutputBuffer(index, false)
-                } catch (_: Exception) {
-                }
-            }
-        }
-    }
-
     fun stop() {
         running = false
-        drainThread?.quitSafely()
         try {
             codec?.stop()
         } catch (_: Exception) {
@@ -112,6 +116,5 @@ class AudioEncoder(
         } catch (_: Exception) {
         }
         codec = null
-        drainThread = null
     }
 }
