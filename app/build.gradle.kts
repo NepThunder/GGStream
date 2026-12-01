@@ -45,6 +45,12 @@ android {
             )
         }
         release {
+            // Signed with the debug keystore ONLY so this release build can
+            // install over the debug build for local performance testing
+            // (same signature, keeps the YouTube sign-in and settings).
+            // This must NEVER be distributed: the debug key is public.
+            // A real release needs its own keystore and signingConfig.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
