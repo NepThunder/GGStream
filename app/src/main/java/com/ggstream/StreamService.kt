@@ -567,6 +567,14 @@ class StreamService : Service() {
                 } catch (e: Exception) {
                     Log.e("StreamService", "set audio seq header failed", e)
                 }
+            },
+            onEncoderError = { e ->
+                Log.e("StreamService", "audio encoder error", e)
+                if (recording) {
+                    mainHandler.post {
+                        failRecording("Audio encoder failed: ${e.message ?: e.toString()}")
+                    }
+                }
             }
         )
         youtubeVideo.configure()
