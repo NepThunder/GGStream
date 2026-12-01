@@ -751,6 +751,60 @@ private fun StatItem(label: String, value: String, modifier: Modifier = Modifier
     }
 }
 
+// Live-stream counters, on their own flow. Collecting them here (instead
+// of reading the main screen state) means the 2 s stats refresh recomposes
+// only these rows, not the whole Live tab.
+@Composable
+private fun LiveStatsSection() {
+    val stats by StreamService.liveStats.collectAsState()
+    Column {
+        Spacer(Modifier.height(16.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            StatItem(
+                label = "Status",
+                value = stats.youtubeState,
+                modifier = Modifier.weight(1f)
+            )
+            StatItem(
+                label = "Sent",
+                value = formatBytes(stats.youtubeBytes),
+                modifier = Modifier.weight(1f)
+            )
+            StatItem(
+                label = "Audio frames",
+                value = stats.audioFrames.toString(),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            StatItem(
+                label = "Video frames",
+                value = stats.youtubeVideoFrames.toString(),
+                modifier = Modifier.weight(1f)
+            )
+            StatItem(
+                label = "Dropped",
+                value = stats.youtubeDropped.toString(),
+                modifier = Modifier.weight(1f)
+            )
+            StatItem(
+                label = "Reconnects",
+                value = stats.youtubeReconnects.toString(),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (stats.youtubeLastError.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stats.youtubeLastError,
+                fontSize = 12.sp,
+                color = LiveRed
+            )
+        }
+    }
+}
+
 @Composable
 fun SourceOption(
     label: String,
@@ -1320,50 +1374,7 @@ fun LiveStreamScreen(
                     color = TextSecondary
                 )
                 if (live) {
-                    Spacer(Modifier.height(16.dp))
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        StatItem(
-                            label = "Status",
-                            value = state.youtubeState,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatItem(
-                            label = "Sent",
-                            value = formatBytes(state.youtubeBytes),
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatItem(
-                            label = "Audio frames",
-                            value = state.audioFrames.toString(),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        StatItem(
-                            label = "Video frames",
-                            value = state.youtubeVideoFrames.toString(),
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatItem(
-                            label = "Dropped",
-                            value = state.youtubeDropped.toString(),
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatItem(
-                            label = "Reconnects",
-                            value = state.youtubeReconnects.toString(),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (state.youtubeLastError.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = state.youtubeLastError,
-                            fontSize = 12.sp,
-                            color = LiveRed
-                        )
-                    }
+                    LiveStatsSection()
                 }
                 if (recording) {
                     Spacer(Modifier.height(16.dp))
