@@ -218,6 +218,13 @@ class StreamService : Service() {
     private var lastVideoRelMs: Long = 0L
     @Volatile
     private var lastVideoFrameAtMs: Long = 0L
+    // Guards compound adaptive state transitions (baseline + state +
+    // deadline, suspend + state, restore + state). The @Volatile fields
+    // give cross-thread visibility; this lock gives atomicity for
+    // transitions that touch several fields together. It is only ever
+    // held for field updates, never across setSurface/setParameters
+    // calls, so it cannot stall the codec callback thread.
+    private val adaptiveLock = Any()
     private var chatOverlay: ChatOverlay? = null
     private var chatAvailable = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -527,7 +534,15 @@ class StreamService : Service() {
                 }
             },
             mimeType = mimeType,
-            bitrateMode = bitrateMode
+            bitrateMode = bitrateMode,
+            onEncoderError = { e ->
+                Log.e("StreamService", "video encoder error", e)
+                if (recording) {
+                    mainHandler.post {
+                        failRecording("Video encoder failed: ${e.message ?: e.toString()}")
+                    }
+                }
+            }
         )
         val audio = AudioEncoder(
             sampleRate = 44100, bitrateKbps = 160,
@@ -932,8 +947,13 @@ class StreamService : Service() {
                         }
                         AdaptiveState.PROBING -> {
                             if (now >= adaptiveProbeDeadlineMs) {
-                                if (lastNonKeyframeAtMs > adaptiveProbeBaselineMs) {
-                                    adaptiveState = AdaptiveState.ACTIVE
+                                val motion = synchronized(adaptiveLock) {
+                                    lastNonKeyframeAtMs > adaptiveProbeBaselineMs
+                                }
+                                if (motion) {
+                                    synchronized(adaptiveLock) {
+                                        adaptiveState = AdaptiveState.ACTIVE
+                                    }
                                     Log.i("StreamService", "adaptive: motion detected, resuming active recording")
                                 } else {
                                     suspendForAdaptive()
@@ -960,9 +980,11 @@ class StreamService : Service() {
             }
             suspended = true
             vd.setSurface(null)
-            adaptiveState = AdaptiveState.SUSPENDED
-            adaptiveSuspendedAtMs = SystemClock.elapsedRealtime()
-            adaptiveNextProbeAtMs = adaptiveSuspendedAtMs + ADAPTIVE_PROBE_INTERVAL_MS
+            synchronized(adaptiveLock) {
+                adaptiveState = AdaptiveState.SUSPENDED
+                adaptiveSuspendedAtMs = SystemClock.elapsedRealtime()
+                adaptiveNextProbeAtMs = adaptiveSuspendedAtMs + ADAPTIVE_PROBE_INTERVAL_MS
+            }
             Log.i("StreamService", "adaptive: suspended encoder + detached VirtualDisplay surface")
         } catch (e: Exception) {
             Log.e("StreamService", "adaptive: suspend failed", e)
@@ -970,13 +992,28 @@ class StreamService : Service() {
                 failRecording("Video encoder could not be resumed after a failed suspend — recording stopped.")
                 return
             }
-            adaptiveState = AdaptiveState.ACTIVE
+            synchronized(adaptiveLock) {
+                adaptiveState = AdaptiveState.ACTIVE
+            }
         }
     }
 
     private fun enterAdaptiveProbe() {
         val encoder = youtubeEncoder ?: return
         val vd = virtualDisplay ?: return
+        // Capture the motion baseline and establish PROBING before the
+        // encoder can produce a frame. A frame arriving between the
+        // resume and the baseline would be folded into the baseline and
+        // missed at evaluation, so the probe would wrongly conclude the
+        // screen is still static. The baseline + state + deadline are
+        // set atomically under adaptiveLock; the resume itself happens
+        // after, and the few milliseconds it takes are negligible inside
+        // the 300 ms probe window.
+        synchronized(adaptiveLock) {
+            adaptiveProbeBaselineMs = lastNonKeyframeAtMs
+            adaptiveState = AdaptiveState.PROBING
+            adaptiveProbeDeadlineMs = SystemClock.elapsedRealtime() + ADAPTIVE_PROBE_MS
+        }
         try {
             vd.setSurface(encoder.surface)
         } catch (e: Exception) {
@@ -989,15 +1026,17 @@ class StreamService : Service() {
             return
         }
         encoder.requestSyncFrame()
-        adaptiveState = AdaptiveState.PROBING
-        adaptiveProbeBaselineMs = lastNonKeyframeAtMs
-        adaptiveProbeDeadlineMs = SystemClock.elapsedRealtime() + ADAPTIVE_PROBE_MS
         Log.i("StreamService", "adaptive: probing for motion")
     }
 
     private fun restoreNormalCapture(): Boolean {
-        if (adaptiveState != AdaptiveState.SUSPENDED && adaptiveState != AdaptiveState.PROBING) {
-            adaptiveState = AdaptiveState.ACTIVE
+        val needsRestore = synchronized(adaptiveLock) {
+            adaptiveState == AdaptiveState.SUSPENDED || adaptiveState == AdaptiveState.PROBING
+        }
+        if (!needsRestore) {
+            synchronized(adaptiveLock) {
+                adaptiveState = AdaptiveState.ACTIVE
+            }
             return true
         }
         val encoder = youtubeEncoder
@@ -1020,7 +1059,9 @@ class StreamService : Service() {
                 encoder.requestSyncFrame()
             } catch (_: Exception) {
             }
-            adaptiveState = AdaptiveState.ACTIVE
+            synchronized(adaptiveLock) {
+                adaptiveState = AdaptiveState.ACTIVE
+            }
             return true
         }
         return false

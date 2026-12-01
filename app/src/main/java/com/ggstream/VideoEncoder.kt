@@ -4,6 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Bundle
+import android.util.Log
 import android.view.Surface
 import java.nio.ByteBuffer
 
@@ -15,7 +16,8 @@ class VideoEncoder(
     private val onOutput: (data: ByteArray, ptsUs: Long, isKeyframe: Boolean) -> Unit,
     private val onFormatChanged: (params: List<ByteArray>) -> Unit,
     private val mimeType: String = MediaFormat.MIMETYPE_VIDEO_AVC,
-    private val bitrateMode: Int = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+    private val bitrateMode: Int = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
+    private val onEncoderError: ((e: MediaCodec.CodecException) -> Unit)? = null
 ) {
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
@@ -84,7 +86,8 @@ class VideoEncoder(
                             }
                         }
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.e("VideoEncoder", "output buffer failed", e)
                 } finally {
                     try {
                         codec.releaseOutputBuffer(index, false)
@@ -94,6 +97,11 @@ class VideoEncoder(
             }
 
             override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) {
+                Log.e("VideoEncoder", "encoder error", e)
+                try {
+                    onEncoderError?.invoke(e)
+                } catch (_: Exception) {
+                }
             }
 
             override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
