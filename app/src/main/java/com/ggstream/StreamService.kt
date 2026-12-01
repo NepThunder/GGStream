@@ -155,7 +155,7 @@ class StreamService : Service() {
         private data class Quality(val width: Int, val height: Int, val fps: Int, val bitrateKbps: Int, val label: String)
 
         private fun qualityFor(name: String): Quality = when (name) {
-            QUALITY_1080P30 -> Quality(1920, 1080, 30, 10000, "1920×1080 @ 30fps")
+            QUALITY_1080P30 -> Quality(1920, 1080, 30, 14000, "1920×1080 @ 30fps")
             else -> Quality(1280, 720, 60, 8000, "1280×720 @ 60fps")
         }
 
@@ -445,7 +445,10 @@ class StreamService : Service() {
 
     private fun resolveQuality(qualityName: String, bitrateKbps: Int): Quality {
         val base = qualityFor(qualityName)
-        return if (bitrateKbps in 2000..20000) base.copy(bitrateKbps = bitrateKbps) else base
+        // 1080p30 needs at least 12 Mbps (YouTube recommends 14); a
+        // lower value falls back to the 14 Mbps default.
+        val minKbps = if (qualityName == QUALITY_1080P30) 12000 else 2000
+        return if (bitrateKbps in minKbps..20000) base.copy(bitrateKbps = bitrateKbps) else base
     }
 
     private fun resolveRecResolution(resolution: String, orientation: String = REC_ORIENT_AUTO): Pair<Int, Int> {

@@ -217,7 +217,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun defaultBitrateKbps(quality: String): Int =
-        if (quality == StreamService.QUALITY_1080P30) 10000 else 8000
+        if (quality == StreamService.QUALITY_1080P30) 14000 else 8000
 
     private fun saveStreamSettings(key: String, quality: String, bitrateKbps: Int) {
         prefs.edit().putString("youtube_key", key).putString("quality", quality)
@@ -1183,15 +1183,23 @@ fun LiveStreamScreen(
         audioSource
     }
     var quality by remember { mutableStateOf(initialQuality) }
-    fun defaultMbps(q: String) = if (q == StreamService.QUALITY_1080P30) "10" else "8"
+    fun defaultMbps(q: String) = if (q == StreamService.QUALITY_1080P30) "14" else "8"
     var bitrateText by remember {
         mutableStateOf(
-            if (initialBitrateKbps in 2000..20000) (initialBitrateKbps / 1000).toString()
-            else defaultMbps(initialQuality)
+            if (initialBitrateKbps in 2000..20000) {
+                val savedMbps = initialBitrateKbps / 1000
+                // 1080p30 needs at least 12 Mbps; a saved value below
+                // that is raised to the 14 Mbps default.
+                if (initialQuality == StreamService.QUALITY_1080P30 && savedMbps < 12) "14"
+                else savedMbps.toString()
+            } else defaultMbps(initialQuality)
         )
     }
     val bitrateMbps = bitrateText.toIntOrNull() ?: 0
-    val bitrateKbps = (bitrateMbps * 1000).coerceIn(2000, 20000)
+    // 1080p30 needs at least 12 Mbps (YouTube recommends 14); 720p60
+    // keeps the old 2 Mbps floor.
+    val minBitrateKbps = if (quality == StreamService.QUALITY_1080P30) 12000 else 2000
+    val bitrateKbps = (bitrateMbps * 1000).coerceIn(minBitrateKbps, 20000)
     val live = state.isStreaming
     val recording = state.isRecording
     val liveSource = state.source
@@ -1428,7 +1436,7 @@ fun LiveStreamScreen(
                         selected = quality == StreamService.QUALITY_1080P30,
                         onClick = {
                             quality = StreamService.QUALITY_1080P30
-                            bitrateText = "10"
+                            bitrateText = "14"
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -1445,17 +1453,31 @@ fun LiveStreamScreen(
                     placeholder = "8",
                     keyboardType = KeyboardType.Number
                 )
-                if (bitrateMbps in 1..3) {
+                if (quality == StreamService.QUALITY_1080P30 && bitrateMbps in 1..11) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "1080p needs at least 12 Mbps — YouTube recommends 14 Mbps.",
+                        fontSize = 12.sp,
+                        color = LiveRed
+                    )
+                } else if (bitrateMbps in 1..3) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "Below 4 Mbps, fast motion may look blocky.",
                         fontSize = 12.sp,
                         color = LiveRed
                     )
-                } else if (bitrateMbps > 12) {
+                } else if (quality == StreamService.QUALITY_720P60 && bitrateMbps > 12) {
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "Above 12 Mbps, YouTube re-encodes anyway — mostly wasted bandwidth.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                } else if (quality == StreamService.QUALITY_1080P30 && bitrateMbps > 17) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Above 17 Mbps, YouTube re-encodes anyway — mostly wasted bandwidth.",
                         fontSize = 12.sp,
                         color = TextSecondary
                     )
