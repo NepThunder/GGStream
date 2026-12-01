@@ -466,7 +466,12 @@ class StreamService : Service() {
         // on a static screen. (Do not read the `recording` field here:
         // startRecordingSession calls createEncoders before it sets
         // recording = true.)
-        dedupEnabled: Boolean = false
+        dedupEnabled: Boolean = false,
+        // Repeat the previous frame when SurfaceFlinger delivers nothing
+        // new within this interval (microseconds). Streaming passes the
+        // frame interval so a static screen still yields a steady output;
+        // recording leaves it at -1 (no repeat).
+        repeatPreviousFrameAfterUs: Long = -1
     ): Pair<VideoEncoder, AudioEncoder> {
         videoPtsBaseUs = -1L
         audioPtsBaseUs = -1L
@@ -484,6 +489,7 @@ class StreamService : Service() {
         val youtubeVideo = VideoEncoder(
             width = quality.width, height = quality.height, fps = quality.fps, bitrateKbps = quality.bitrateKbps,
             dedupEnabled = dedupEnabled,
+            repeatPreviousFrameAfterUs = repeatPreviousFrameAfterUs,
             onOutput = { data, ptsUs, isKeyframe ->
                 try {
                     if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
@@ -652,7 +658,14 @@ class StreamService : Service() {
                 stopSelf()
                 return
             }
-            val (youtubeVideo, audio) = createEncoders(quality)
+            // Repeat the previous frame at the frame interval so a static
+            // screen still yields a steady output. Without this the
+            // Surface-input encoder goes idle when SurfaceFlinger delivers
+            // nothing new, and YouTube reports no data on a static screen.
+            val (youtubeVideo, audio) = createEncoders(
+                quality,
+                repeatPreviousFrameAfterUs = 1_000_000L / quality.fps
+            )
             youtubeEncoder = youtubeVideo
             audioEncoder = audio
             youtubeVideo.start()

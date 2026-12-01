@@ -23,7 +23,15 @@ class VideoEncoder(
     // receives almost no video data ("No data" / very low bitrate).
     // Recordings are fine with dedup because the MP4 recorder holds a
     // frame and writes it with a long duration until the next one arrives.
-    private val dedupEnabled: Boolean = false
+    private val dedupEnabled: Boolean = false,
+    // Repeat the previous frame when no new frame arrives within this
+    // interval (microseconds). A Surface-input encoder only outputs when
+    // SurfaceFlinger delivers a new frame, so on a static screen it goes
+    // idle and YouTube gets no data. Live streaming sets this to the
+    // frame interval so the encoder keeps emitting at the target fps even
+    // when nothing changes. Recordings leave it at -1 (no repeat) so a
+    // static recording does not waste space on repeated frames.
+    private val repeatPreviousFrameAfterUs: Long = -1
 ) {
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
@@ -45,6 +53,9 @@ class VideoEncoder(
         format.setInteger(MediaFormat.KEY_BIT_RATE, bitrateKbps * 1000)
         format.setInteger(MediaFormat.KEY_BITRATE_MODE, bitrateMode)
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+        if (repeatPreviousFrameAfterUs > 0) {
+            format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, repeatPreviousFrameAfterUs)
+        }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             format.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
         }
