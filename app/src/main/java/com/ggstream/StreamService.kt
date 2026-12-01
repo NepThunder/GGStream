@@ -924,11 +924,13 @@ class StreamService : Service() {
         if (source != SOURCE_SCREEN) return
         val encoder = youtubeEncoder ?: return
         val vd = virtualDisplay ?: return
+        var suspended = false
         try {
             if (!encoder.suspendEncoding()) {
                 Log.w("StreamService", "adaptive: suspendEncoding failed, leaving recording active")
                 return
             }
+            suspended = true
             vd.setSurface(null)
             adaptiveState = AdaptiveState.SUSPENDED
             adaptiveSuspendedAtMs = SystemClock.elapsedRealtime()
@@ -936,7 +938,13 @@ class StreamService : Service() {
             Log.i("StreamService", "adaptive: suspended encoder + detached VirtualDisplay surface")
         } catch (e: Exception) {
             Log.e("StreamService", "adaptive: suspend failed", e)
-            resumeAdaptiveIfNeeded()
+            if (suspended) {
+                try {
+                    encoder.resumeEncoding()
+                } catch (_: Exception) {
+                }
+            }
+            adaptiveState = AdaptiveState.ACTIVE
         }
     }
 
@@ -945,18 +953,27 @@ class StreamService : Service() {
         val vd = virtualDisplay ?: return
         try {
             vd.setSurface(encoder.surface)
-            if (!encoder.resumeEncoding()) {
-                Log.w("StreamService", "adaptive: resumeEncoding failed during probe")
-            }
-            encoder.requestSyncFrame()
-            adaptiveState = AdaptiveState.PROBING
-            adaptiveProbeBaselineMs = lastNonKeyframeAtMs
-            adaptiveProbeDeadlineMs = SystemClock.elapsedRealtime() + ADAPTIVE_PROBE_MS
-            Log.i("StreamService", "adaptive: probing for motion")
         } catch (e: Exception) {
-            Log.e("StreamService", "adaptive: probe failed, resuming active recording", e)
+            Log.e("StreamService", "adaptive: probe reattach failed, disabling adaptive capture", e)
+            try {
+                encoder.resumeEncoding()
+            } catch (_: Exception) {
+            }
+            adaptiveSuspendVerified = false
             adaptiveState = AdaptiveState.ACTIVE
+            return
         }
+        if (!encoder.resumeEncoding()) {
+            Log.w("StreamService", "adaptive: resumeEncoding failed during probe — disabling adaptive capture")
+            adaptiveSuspendVerified = false
+            adaptiveState = AdaptiveState.ACTIVE
+            return
+        }
+        encoder.requestSyncFrame()
+        adaptiveState = AdaptiveState.PROBING
+        adaptiveProbeBaselineMs = lastNonKeyframeAtMs
+        adaptiveProbeDeadlineMs = SystemClock.elapsedRealtime() + ADAPTIVE_PROBE_MS
+        Log.i("StreamService", "adaptive: probing for motion")
     }
 
     private fun resumeAdaptiveIfNeeded() {

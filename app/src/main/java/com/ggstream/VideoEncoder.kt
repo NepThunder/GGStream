@@ -79,7 +79,7 @@ class VideoEncoder(
                         } else {
                             val isDuplicate = data.contentEquals(lastOutput)
                             if (isKeyframe || !isDuplicate) {
-                                lastOutput = data
+                                if (!isKeyframe) lastOutput = data
                                 onOutput(data, info.presentationTimeUs, isKeyframe)
                             }
                         }
