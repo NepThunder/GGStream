@@ -31,7 +31,7 @@ namespace stream_core {
     void start_recording(i32 fd, u32 width, u32 height, u32 fps, u32 audio_sample_rate, VideoCodec codec);
 
     [Throws=StreamError]
-    RecordingStats stop_recording();
+    RecordingStats stop_recording(u32 video_end_ms);
 
     boolean is_recording();
 

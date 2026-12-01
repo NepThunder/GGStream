@@ -336,11 +336,16 @@ impl Mp4Recorder {
 
     /// Writes the last buffered video frame, flushes the final fragment and
     /// closes the file. The final flush is attempted even if an earlier one
-    /// failed, in case the disk recovered.
-    pub fn finish(mut self) -> RecorderStats {
-        if let Some((prev_data, _prev_ts, prev_cto, prev_key)) = self.pending_video.take() {
+    /// failed, in case the disk recovered. `video_end_ms` is the recording
+    /// endpoint on the video timeline (the video clock at stop time); the
+    /// last frame is extended to it, so a recording stopped while the
+    /// encoder was suspended does not end the video track early. When the
+    /// endpoint is at or before the last frame, the normal frame duration
+    /// is used instead.
+    pub fn finish(mut self, video_end_ms: u32) -> RecorderStats {
+        if let Some((prev_data, prev_ts, prev_cto, prev_key)) = self.pending_video.take() {
             if let Some(video_track) = self.video_track {
-                let duration = (1000 / self.fps).saturating_mul(90);
+                let duration = self.frame_duration_ticks(prev_ts, video_end_ms);
                 let cto = prev_cto.saturating_mul(90);
                 match self.writer.write_sample(
                     video_track,
