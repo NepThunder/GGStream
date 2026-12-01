@@ -126,6 +126,21 @@ class StreamService : Service() {
         const val REC_RES_1080P = "1080p"
         const val REC_RES_1440P = "1440p"
         const val REC_RES_NATIVE = "native"
+        // Adaptive recording (suspend/probe) — recording-only CPU saver.
+        // When true, a static screen suspends the video encoder and detaches
+        // the VirtualDisplay surface until a periodic probe detects motion.
+        // Audio is never suspended and live streaming is never affected.
+        // Set to false to restore the previous always-on recording behaviour.
+        const val ENABLE_ADAPTIVE_RECORDING = true
+        // No non-keyframe for this long means the picture is static.
+        // Keyframes do not count: they arrive every I-frame interval (2 s)
+        // regardless of content, so they must not reset this timer.
+        const val ADAPTIVE_STATIC_MS = 750L
+        const val ADAPTIVE_PROBE_INTERVAL_MS = 2000L
+        const val ADAPTIVE_PROBE_MS = 300L
+        // Buffered frames may still arrive briefly after suspending; only a
+        // frame after this grace period proves the encoder ignored suspend.
+        const val ADAPTIVE_SUSPEND_GRACE_MS = 500L
         const val AUDIO_MIC = "mic"
         const val AUDIO_INTERNAL = "internal"
         const val AUDIO_INTERNAL_MIC = "internal_mic"
@@ -176,6 +191,15 @@ class StreamService : Service() {
     private var recordingPfd: ParcelFileDescriptor? = null
     private var recordingFileName: String? = null
     private var recordingStartedAtMs: Long = 0
+    private enum class AdaptiveState { ACTIVE, SUSPENDED, PROBING }
+    private var adaptiveState = AdaptiveState.ACTIVE
+    private var adaptiveSuspendVerified: Boolean? = null
+    private var adaptiveSuspendedAtMs: Long = 0L
+    private var adaptiveNextProbeAtMs: Long = 0L
+    private var adaptiveProbeDeadlineMs: Long = 0L
+    private var adaptiveProbeBaselineMs: Long = 0L
+    private var lastNonKeyframeAtMs: Long = 0L
+    private var adaptiveJob: Job? = null
     private var chatOverlay: ChatOverlay? = null
     private var chatAvailable = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -430,6 +454,16 @@ class StreamService : Service() {
                 try {
                     if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
                     val relMs = ((ptsUs - videoPtsBaseUs) / 1000).coerceAtLeast(0)
+                    if (recording && ENABLE_ADAPTIVE_RECORDING) {
+                        val nowMs = SystemClock.elapsedRealtime()
+                        if (!isKeyframe) lastNonKeyframeAtMs = nowMs
+                        if (adaptiveState == AdaptiveState.SUSPENDED &&
+                            nowMs - adaptiveSuspendedAtMs > ADAPTIVE_SUSPEND_GRACE_MS) {
+                            Log.w("StreamService", "adaptive: frame arrived while suspended — encoder ignores suspend, disabling adaptive capture")
+                            adaptiveSuspendVerified = false
+                            resumeAdaptiveIfNeeded()
+                        }
+                    }
                     val n = videoFramesPushed.incrementAndGet()
                     if (n == 1L || n % 300L == 0L || isKeyframe) {
                         Log.i("StreamService", "video frame #$n rawPtsUs=$ptsUs baseUs=$videoPtsBaseUs relMs=$relMs bytes=${data.size} keyframe=$isKeyframe")
@@ -793,6 +827,12 @@ class StreamService : Service() {
 
             startAudioCapture()
             running.set(true)
+            if (ENABLE_ADAPTIVE_RECORDING) {
+                lastNonKeyframeAtMs = SystemClock.elapsedRealtime()
+                adaptiveState = AdaptiveState.ACTIVE
+                adaptiveSuspendVerified = null
+                startAdaptiveJob()
+            }
             updateState {
                 it.copy(
                     isRecording = true,
@@ -844,6 +884,97 @@ class StreamService : Service() {
             stopStreaming()
             stopSelf()
         }
+    }
+
+    private fun startAdaptiveJob() {
+        adaptiveJob?.cancel()
+        adaptiveJob = scope.launch {
+            while (isActive && running.get() && recording) {
+                try {
+                    val now = SystemClock.elapsedRealtime()
+                    when (adaptiveState) {
+                        AdaptiveState.ACTIVE -> {
+                            if (ENABLE_ADAPTIVE_RECORDING && adaptiveSuspendVerified != false &&
+                                now - lastNonKeyframeAtMs >= ADAPTIVE_STATIC_MS) {
+                                suspendForAdaptive()
+                            }
+                        }
+                        AdaptiveState.SUSPENDED -> {
+                            if (now >= adaptiveNextProbeAtMs) enterAdaptiveProbe()
+                        }
+                        AdaptiveState.PROBING -> {
+                            if (now >= adaptiveProbeDeadlineMs) {
+                                if (lastNonKeyframeAtMs > adaptiveProbeBaselineMs) {
+                                    adaptiveState = AdaptiveState.ACTIVE
+                                    Log.i("StreamService", "adaptive: motion detected, resuming active recording")
+                                } else {
+                                    suspendForAdaptive()
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+                delay(100)
+            }
+        }
+    }
+
+    private fun suspendForAdaptive() {
+        if (source != SOURCE_SCREEN) return
+        val encoder = youtubeEncoder ?: return
+        val vd = virtualDisplay ?: return
+        try {
+            if (!encoder.suspendEncoding()) {
+                Log.w("StreamService", "adaptive: suspendEncoding failed, leaving recording active")
+                return
+            }
+            vd.setSurface(null)
+            adaptiveState = AdaptiveState.SUSPENDED
+            adaptiveSuspendedAtMs = SystemClock.elapsedRealtime()
+            adaptiveNextProbeAtMs = adaptiveSuspendedAtMs + ADAPTIVE_PROBE_INTERVAL_MS
+            Log.i("StreamService", "adaptive: suspended encoder + detached VirtualDisplay surface")
+        } catch (e: Exception) {
+            Log.e("StreamService", "adaptive: suspend failed", e)
+            resumeAdaptiveIfNeeded()
+        }
+    }
+
+    private fun enterAdaptiveProbe() {
+        val encoder = youtubeEncoder ?: return
+        val vd = virtualDisplay ?: return
+        try {
+            vd.setSurface(encoder.surface)
+            if (!encoder.resumeEncoding()) {
+                Log.w("StreamService", "adaptive: resumeEncoding failed during probe")
+            }
+            encoder.requestSyncFrame()
+            adaptiveState = AdaptiveState.PROBING
+            adaptiveProbeBaselineMs = lastNonKeyframeAtMs
+            adaptiveProbeDeadlineMs = SystemClock.elapsedRealtime() + ADAPTIVE_PROBE_MS
+            Log.i("StreamService", "adaptive: probing for motion")
+        } catch (e: Exception) {
+            Log.e("StreamService", "adaptive: probe failed, resuming active recording", e)
+            adaptiveState = AdaptiveState.ACTIVE
+        }
+    }
+
+    private fun resumeAdaptiveIfNeeded() {
+        if (adaptiveState == AdaptiveState.SUSPENDED || adaptiveState == AdaptiveState.PROBING) {
+            try {
+                virtualDisplay?.setSurface(youtubeEncoder?.surface)
+            } catch (_: Exception) {
+            }
+            try {
+                youtubeEncoder?.resumeEncoding()
+            } catch (_: Exception) {
+            }
+            try {
+                youtubeEncoder?.requestSyncFrame()
+            } catch (_: Exception) {
+            }
+        }
+        adaptiveState = AdaptiveState.ACTIVE
     }
 
     private fun finalizeRecording(stats: RecordingStats?) {
@@ -1085,6 +1216,9 @@ class StreamService : Service() {
     }
 
     private fun stopStreaming() {
+        adaptiveJob?.cancel()
+        adaptiveJob = null
+        resumeAdaptiveIfNeeded()
         running.set(false)
         stopChat()
         statsJob?.cancel()
