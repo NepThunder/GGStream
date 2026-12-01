@@ -76,7 +76,14 @@ data class StreamUiState(
     val recordingSaved: String? = null,
     val error: String? = null,
     val source: String = StreamService.SOURCE_SCREEN,
-    val quality: String = StreamService.QUALITY_720P60,
+    val quality: String = StreamService.QUALITY_720P60
+)
+
+// Live-stream counters, kept on their own StateFlow so the 2 s stats
+// refresh recomposes only the stats rows, not the whole Live tab. The
+// main StreamUiState changes only on real state transitions (start/stop,
+// source, quality), so the rest of the screen stays untouched while live.
+data class LiveStats(
     val youtubeState: String = "Idle",
     val youtubeBytes: Long = 0,
     val audioFrames: Long = 0,
@@ -161,6 +168,13 @@ class StreamService : Service() {
 
         fun updateState(transform: (StreamUiState) -> StreamUiState) {
             _state.value = transform(_state.value)
+        }
+
+        private val _liveStats = MutableStateFlow(LiveStats())
+        val liveStats: StateFlow<LiveStats> = _liveStats.asStateFlow()
+
+        fun updateLiveStats(transform: (LiveStats) -> LiveStats) {
+            _liveStats.value = transform(_liveStats.value)
         }
     }
 
@@ -718,7 +732,9 @@ class StreamService : Service() {
                             Log.i("StreamService", "youtube state ${prevYoutubeState ?: "none"} -> $ytState lastError='${stats.youtube.lastError}'")
                             prevYoutubeState = ytState
                         }
-                        updateState {
+                        // Stats go to their own flow (2 s cadence) so the
+                        // Live tab does not recompose every second.
+                        updateLiveStats {
                             it.copy(
                                 youtubeState = ytState,
                                 youtubeBytes = stats.youtube.bytesSent.toLong(),
@@ -736,7 +752,7 @@ class StreamService : Service() {
                         }
                     } catch (_: Exception) {
                     }
-                    delay(1000)
+                    delay(2000)
                 }
             }
             keyframeJob = scope.launch {
