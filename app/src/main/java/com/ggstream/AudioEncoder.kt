@@ -4,6 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.util.Log
+import java.util.concurrent.ConcurrentLinkedQueue
 
 class AudioEncoder(
     private val sampleRate: Int,
@@ -15,6 +16,10 @@ class AudioEncoder(
     private var codec: MediaCodec? = null
     @Volatile
     private var running = false
+    // Input buffers delivered by onInputBufferAvailable (async mode).
+    // dequeueInputBuffer cannot be used once a callback is set, so the
+    // encoder input must come from this queue instead.
+    private val inputBuffers = ConcurrentLinkedQueue<Int>()
 
     fun configure() {
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 1)
@@ -23,6 +28,7 @@ class AudioEncoder(
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
         codec.setCallback(object : MediaCodec.Callback() {
             override fun onInputBufferAvailable(codec: MediaCodec, index: Int) {
+                if (running) inputBuffers.offer(index)
             }
 
             override fun onOutputBufferAvailable(codec: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
@@ -85,12 +91,10 @@ class AudioEncoder(
         val codec = codec ?: return
         var offset = 0
         while (offset < pcm.size) {
-            val index = try {
-                codec.dequeueInputBuffer(10_000)
-            } catch (_: Exception) {
-                return
-            }
-            if (index < 0) return
+            // Async mode: take an input buffer offered by
+            // onInputBufferAvailable. If none is available, drop the rest
+            // of this PCM chunk rather than blocking the audio thread.
+            val index = inputBuffers.poll() ?: return
             val buffer = codec.getInputBuffer(index)
             if (buffer == null) {
                 codec.queueInputBuffer(index, 0, 0, ptsUs, 0)
@@ -107,6 +111,7 @@ class AudioEncoder(
 
     fun stop() {
         running = false
+        inputBuffers.clear()
         try {
             codec?.stop()
         } catch (_: Exception) {
