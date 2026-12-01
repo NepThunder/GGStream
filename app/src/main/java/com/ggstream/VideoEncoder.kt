@@ -23,6 +23,8 @@ class VideoEncoder(
     private var running = false
     private var lastOutput: ByteArray? = null
     private var lastSize: Int = -1
+    private var lastRawSize: Int = -1
+    private var lastRawHash: Int = 0
 
     val surface: Surface
         get() = inputSurface ?: throw IllegalStateException("encoder not configured")
@@ -60,6 +62,17 @@ class VideoEncoder(
                     val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                     val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_SYNC_FRAME) != 0
                     if (buffer != null && info.size > 0) {
+                        if (!isConfig && !isKeyframe) {
+                            if (info.size < 2048) {
+                                val hash = hashBuffer(buffer, info.offset, info.size)
+                                if (info.size == lastRawSize && hash == lastRawHash) return
+                                lastRawSize = info.size
+                                lastRawHash = hash
+                            } else {
+                                lastRawSize = info.size
+                                lastRawHash = 0
+                            }
+                        }
                         val data = readAnnexB(buffer, info.offset, info.size)
                         if (isConfig) {
                             val nalus = splitAnnexB(data)
@@ -121,6 +134,8 @@ class VideoEncoder(
         running = false
         lastOutput = null
         lastSize = -1
+        lastRawSize = -1
+        lastRawHash = 0
         try {
             inputSurface?.release()
         } catch (_: Exception) {
@@ -135,6 +150,18 @@ class VideoEncoder(
         }
         codec = null
         inputSurface = null
+    }
+
+    private fun hashBuffer(buffer: ByteBuffer, offset: Int, size: Int): Int {
+        var h = 2166136261.toInt()
+        val end = offset + size
+        var i = offset
+        while (i < end) {
+            h = h xor (buffer.get(i).toInt() and 0xFF)
+            h *= 16777619
+            i++
+        }
+        return h
     }
 
     private fun toBytes(buffer: ByteBuffer): ByteArray {
