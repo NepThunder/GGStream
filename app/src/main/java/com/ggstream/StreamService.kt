@@ -460,7 +460,13 @@ class StreamService : Service() {
     private fun createEncoders(
         quality: Quality,
         videoCodec: String = REC_CODEC_H264,
-        bitrateMode: Int = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR
+        bitrateMode: Int = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
+        // Frame dedup is recording-only. Pass true only from the recording
+        // path; streaming must send every frame or YouTube sees no data
+        // on a static screen. (Do not read the `recording` field here:
+        // startRecordingSession calls createEncoders before it sets
+        // recording = true.)
+        dedupEnabled: Boolean = false
     ): Pair<VideoEncoder, AudioEncoder> {
         videoPtsBaseUs = -1L
         audioPtsBaseUs = -1L
@@ -477,6 +483,7 @@ class StreamService : Service() {
         val mimeType = if (isHevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
         val youtubeVideo = VideoEncoder(
             width = quality.width, height = quality.height, fps = quality.fps, bitrateKbps = quality.bitrateKbps,
+            dedupEnabled = dedupEnabled,
             onOutput = { data, ptsUs, isKeyframe ->
                 try {
                     if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
@@ -835,7 +842,8 @@ class StreamService : Service() {
             val (youtubeVideo, audio) = createEncoders(
                 recQuality,
                 codec,
-                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR
+                MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR,
+                dedupEnabled = true
             )
             youtubeEncoder = youtubeVideo
             audioEncoder = audio

@@ -17,7 +17,13 @@ class VideoEncoder(
     private val onFormatChanged: (params: List<ByteArray>) -> Unit,
     private val mimeType: String = MediaFormat.MIMETYPE_VIDEO_AVC,
     private val bitrateMode: Int = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR,
-    private val onEncoderError: ((e: MediaCodec.CodecException) -> Unit)? = null
+    private val onEncoderError: ((e: MediaCodec.CodecException) -> Unit)? = null,
+    // Frame dedup is recording-only. A live stream must send every frame:
+    // on a static screen the dedup drops nearly all frames, so YouTube
+    // receives almost no video data ("No data" / very low bitrate).
+    // Recordings are fine with dedup because the MP4 recorder holds a
+    // frame and writes it with a long duration until the next one arrives.
+    private val dedupEnabled: Boolean = false
 ) {
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
@@ -63,7 +69,7 @@ class VideoEncoder(
                     val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                     val isKeyframe = (info.flags and MediaCodec.BUFFER_FLAG_SYNC_FRAME) != 0
                     if (buffer != null && info.size > 0) {
-                        if (!isConfig && !isKeyframe) {
+                        if (dedupEnabled && !isConfig && !isKeyframe) {
                             if (info.size < 2048) {
                                 val hash = hashBuffer(buffer, info.offset, info.size)
                                 if (info.size == lastRawSize && hash == lastRawHash) return
@@ -79,7 +85,7 @@ class VideoEncoder(
                             val nalus = splitAnnexB(data)
                             if (nalus.isNotEmpty()) onFormatChanged(nalus)
                         } else {
-                            val isDuplicate = data.contentEquals(lastOutput)
+                            val isDuplicate = dedupEnabled && data.contentEquals(lastOutput)
                             if (isKeyframe || !isDuplicate) {
                                 if (!isKeyframe) lastOutput = data
                                 onOutput(data, info.presentationTimeUs, isKeyframe)
