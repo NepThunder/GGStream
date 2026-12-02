@@ -2,6 +2,7 @@ package com.ggstream
 
 import android.content.Context
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -54,6 +55,7 @@ fun CreateLivestreamScreen(
     onSaved: (SavedBroadcast) -> Unit,
     onBroadcastDeleted: (String) -> Unit
 ) {
+    BackHandler { onBack() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // Tabs: 0 = Scheduled list, 1 = form. The form is empty (create mode)
