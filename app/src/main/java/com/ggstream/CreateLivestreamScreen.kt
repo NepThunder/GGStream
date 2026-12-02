@@ -424,8 +424,10 @@ fun CreateLivestreamScreen(
                                                     // Fixed width so Change and Delete start
                                                     // at the same x in every row: this text
                                                     // is "Use this", "Current" or "Loading…"
-                                                    // and the widths differ.
-                                                    .width(76.dp)
+                                                    // and the widths differ. Sized with the
+                                                    // Change width below so the gaps between
+                                                    // the three texts stay even.
+                                                    .width(68.dp)
                                             )
                                             Text(
                                                 text = "Change",
@@ -442,6 +444,11 @@ fun CreateLivestreamScreen(
                                                         error = null
                                                     }
                                                     .padding(vertical = 10.dp)
+                                                    // Fixed width, matched to the first
+                                                    // action, so Delete starts at the same
+                                                    // x in every row and the gaps between
+                                                    // the three texts stay even.
+                                                    .width(58.dp)
                                             )
                                             if (item.id != null) {
                                                 Text(
