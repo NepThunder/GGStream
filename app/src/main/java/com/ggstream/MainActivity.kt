@@ -226,6 +226,11 @@ class MainActivity : ComponentActivity() {
             .putInt("bitrate_kbps", bitrateKbps).apply()
     }
 
+    private fun saveQualityAndBitrate(quality: String, bitrateKbps: Int) {
+        prefs.edit().putString("quality", quality)
+            .putInt("bitrate_kbps", bitrateKbps).apply()
+    }
+
     private fun saveChatEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("chat_overlay_enabled", enabled).apply()
         val intent = Intent(this, StreamService::class.java).apply {
@@ -433,6 +438,9 @@ class MainActivity : ComponentActivity() {
                             onConnectMethodChange = { method ->
                                 connectMethod = method
                                 saveConnectMethod(method)
+                            },
+                            onQualityAndBitrateChange = { q, kbps ->
+                                saveQualityAndBitrate(q, kbps)
                             },
                             initialAudioSource = audioSource,
                             onAudioSourceChange = { source ->
@@ -1173,6 +1181,7 @@ fun LiveStreamScreen(
     onModeChange: (String) -> Unit = {},
     onConnectMethodChange: (String) -> Unit = {},
     onAudioSourceChange: (String) -> Unit = {},
+    onQualityAndBitrateChange: (String, Int) -> Unit = { _, _ -> },
     onOpenLivestreamSetup: () -> Unit = {},
     onCycleTheme: () -> Unit = {},
     onOpenTerms: () -> Unit = {},
@@ -1234,6 +1243,12 @@ fun LiveStreamScreen(
         quality == StreamService.QUALITY_1080P30 && enteredBitrateKbps in 1..5999
     val bitrateTooHighFor1080p =
         quality == StreamService.QUALITY_1080P30 && enteredBitrateKbps > 16000
+    // Persist the live quality and bitrate as they change, so a custom
+    // bitrate survives leaving this screen (the setup screen replaces
+    // it, which drops its remembered state) and the next launch.
+    LaunchedEffect(quality, bitrateKbps) {
+        onQualityAndBitrateChange(quality, bitrateKbps)
+    }
     val live = state.isStreaming
     val recording = state.isRecording
     val liveSource = state.source
@@ -1460,8 +1475,10 @@ fun LiveStreamScreen(
                         label = "720p60",
                         selected = quality == StreamService.QUALITY_720P60,
                         onClick = {
-                            quality = StreamService.QUALITY_720P60
-                            bitrateText = "8000"
+                            if (quality != StreamService.QUALITY_720P60) {
+                                quality = StreamService.QUALITY_720P60
+                                if (enteredBitrateKbps !in 2000..20000) bitrateText = "8000"
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -1469,8 +1486,10 @@ fun LiveStreamScreen(
                         label = "1080p30",
                         selected = quality == StreamService.QUALITY_1080P30,
                         onClick = {
-                            quality = StreamService.QUALITY_1080P30
-                            bitrateText = "14000"
+                            if (quality != StreamService.QUALITY_1080P30) {
+                                quality = StreamService.QUALITY_1080P30
+                                if (enteredBitrateKbps !in 6000..16000) bitrateText = "14000"
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -2184,7 +2203,9 @@ fun LiveStreamScreen(
                             text = "$recBitrateMbps Mbps",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = AccentText
+                            color = AccentText,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.width(72.dp)
                         )
                     }
                 }

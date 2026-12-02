@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -341,58 +342,46 @@ fun CreateLivestreamScreen(
                                             .fillMaxWidth()
                                             .padding(10.dp)
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Text(
+                                                text = item.snippet?.title?.ifBlank { null }
+                                                    ?: "Live stream",
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TextPrimary,
+                                                maxLines = 1
+                                            )
+                                            val scheduled = item.snippet?.scheduledStartTime
+                                            if (scheduled != null) {
                                                 Text(
-                                                    text = item.snippet?.title?.ifBlank { null }
-                                                        ?: "Live stream",
-                                                    fontSize = 15.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = TextPrimary,
-                                                    maxLines = 1
-                                                )
-                                                val scheduled = item.snippet?.scheduledStartTime
-                                                if (scheduled != null) {
-                                                    Text(
-                                                        text = formatScheduledTime(scheduled),
-                                                        fontSize = 12.sp,
-                                                        color = TextSecondary
-                                                    )
-                                                }
-                                                Text(
-                                                    text = listOfNotNull(
-                                                        when (item.status?.lifeCycleStatus) {
-                                                            "live", "liveStarting" -> "Live now"
-                                                            "created" -> "Scheduled"
-                                                            else -> item.status?.lifeCycleStatus
-                                                        },
-                                                        when (item.status?.privacyStatus) {
-                                                            YouTubeLiveManager.PRIVACY_PUBLIC -> "Public"
-                                                            YouTubeLiveManager.PRIVACY_UNLISTED -> "Unlisted"
-                                                            YouTubeLiveManager.PRIVACY_PRIVATE -> "Private"
-                                                            else -> null
-                                                        }
-                                                    ).joinToString(" · "),
+                                                    text = formatScheduledTime(scheduled),
                                                     fontSize = 12.sp,
                                                     color = TextSecondary
                                                 )
                                             }
-                                            // "Current" takes the place the
-                                            // Use this / Delete buttons used to sit.
-                                            if (isCurrent) {
-                                                Text(
-                                                    text = "Current",
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = AccentRed
-                                                )
-                                            }
+                                            Text(
+                                                text = listOfNotNull(
+                                                    when (item.status?.lifeCycleStatus) {
+                                                        "live", "liveStarting" -> "Live now"
+                                                        "created" -> "Scheduled"
+                                                        else -> item.status?.lifeCycleStatus
+                                                    },
+                                                    when (item.status?.privacyStatus) {
+                                                        YouTubeLiveManager.PRIVACY_PUBLIC -> "Public"
+                                                        YouTubeLiveManager.PRIVACY_UNLISTED -> "Unlisted"
+                                                        YouTubeLiveManager.PRIVACY_PRIVATE -> "Private"
+                                                        else -> null
+                                                    }
+                                                ).joinToString(" · "),
+                                                fontSize = 12.sp,
+                                                color = TextSecondary
+                                            )
                                         }
                                         Spacer(Modifier.height(6.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                        ) {
                                             TextButton(
                                                 onClick = {
                                                     selectingId = item.id
@@ -410,10 +399,17 @@ fun CreateLivestreamScreen(
                                                         }
                                                     }
                                                 },
-                                                enabled = !isCurrent && !isSelecting
+                                                enabled = !isCurrent && !isSelecting,
+                                                contentPadding = PaddingValues(0.dp)
                                             ) {
                                                 Text(
-                                                    text = if (isSelecting) "Loading…" else "Use this",
+                                                    text = if (isSelecting) {
+                                                        "Loading…"
+                                                    } else if (isCurrent) {
+                                                        "Current"
+                                                    } else {
+                                                        "Use this"
+                                                    },
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = if (isCurrent || isSelecting) {
@@ -429,7 +425,8 @@ fun CreateLivestreamScreen(
                                                     selectedTab = 1
                                                     error = null
                                                 },
-                                                enabled = item.id != null
+                                                enabled = item.id != null,
+                                                contentPadding = PaddingValues(0.dp)
                                             ) {
                                                 Text(
                                                     text = "Change",
@@ -441,7 +438,8 @@ fun CreateLivestreamScreen(
                                             if (item.id != null) {
                                                 TextButton(
                                                     onClick = { broadcastToDelete = item },
-                                                    enabled = deletingId != item.id
+                                                    enabled = deletingId != item.id,
+                                                    contentPadding = PaddingValues(0.dp)
                                                 ) {
                                                     Text(
                                                         text = if (deletingId == item.id) {
