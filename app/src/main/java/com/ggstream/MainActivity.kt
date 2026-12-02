@@ -129,8 +129,12 @@ class MainActivity : ComponentActivity() {
     private fun savedChatEnabled(): Boolean = prefs.getBoolean("chat_overlay_enabled", true)
     private fun savedStreamMode(): String {
         val stored = prefs.getString("stream_mode", null)
-        // The old RTMP mode now lives under the YouTube tab.
-        if (stored == StreamService.STREAM_MODE_RTMP) return StreamService.STREAM_MODE_YOUTUBE
+        // The old RTMP mode now lives under the YouTube tab, and
+        // TikTok is hidden for now — both fall back to YouTube, so a
+        // saved TikTok mode can never strand the app on its empty tab.
+        if (stored == StreamService.STREAM_MODE_RTMP ||
+            stored == StreamService.STREAM_MODE_TIKTOK
+        ) return StreamService.STREAM_MODE_YOUTUBE
         return stored ?: StreamService.STREAM_MODE_YOUTUBE
     }
 
@@ -1618,49 +1622,6 @@ fun LiveStreamScreen(
                         color = TextSecondary
                     )
                 }
-            }
-        }
-
-        if (!live && !recording) {
-            Column {
-                Text(
-                    text = "Stream to",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = TextSecondary
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(SegBg, RoundedCornerShape(14.dp))
-                        .padding(4.dp)
-                ) {
-                    SourceOption(
-                        label = "YouTube",
-                        selected = streamMode == StreamService.STREAM_MODE_YOUTUBE,
-                        onClick = { onModeChange(StreamService.STREAM_MODE_YOUTUBE) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SourceOption(
-                        label = "TikTok",
-                        selected = streamMode == StreamService.STREAM_MODE_TIKTOK,
-                        onClick = { onModeChange(StreamService.STREAM_MODE_TIKTOK) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = when (streamMode) {
-                        StreamService.STREAM_MODE_YOUTUBE ->
-                            "Connect YouTube and go live — no stream key to copy."
-                        StreamService.STREAM_MODE_TIKTOK ->
-                            "TikTok isn't available yet."
-                        else -> "Enter an RTMP URL and stream key yourself."
-                    },
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
             }
         }
 
