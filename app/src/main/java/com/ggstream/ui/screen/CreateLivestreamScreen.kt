@@ -1,6 +1,5 @@
-package com.ggstream
+package com.ggstream.ui.screen
 
-import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,210 +14,66 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.ggstream.AccentRed
+import com.ggstream.AccentRedDark
+import com.ggstream.Bg
+import com.ggstream.Border
+import com.ggstream.CardBg
+import com.ggstream.FieldBg
+import com.ggstream.LiveRed
+import com.ggstream.TextPrimary
+import com.ggstream.TextSecondary
+import com.ggstream.YouTubeLiveManager
+import com.ggstream.ui.viewmodel.LivestreamSetupViewModel
+import com.ggstream.ui.viewmodel.MainViewModel
 
 @Composable
 fun CreateLivestreamScreen(
-    savedBroadcast: SavedBroadcast?,
-    onBack: () -> Unit,
-    onSaved: (SavedBroadcast) -> Unit,
-    onBroadcastDeleted: (String) -> Unit
+    mainViewModel: MainViewModel,
+    viewModel: LivestreamSetupViewModel
 ) {
-    BackHandler { onBack() }
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    // Tabs: 0 = Scheduled list, 1 = form. The form is empty (create mode)
-    // until Change is tapped on a stream, which loads that stream's
-    // details into it and renames the tab to "Change details".
-    var selectedTab by remember { mutableStateOf(0) }
-    var editingBroadcast by remember { mutableStateOf<BroadcastItem?>(null) }
-    // Keyed on the edited stream, so the form loads its details when
-    // Change is tapped and resets to empty for a new livestream.
-    var title by remember(editingBroadcast?.id) {
-        mutableStateOf(editingBroadcast?.snippet?.title ?: "")
-    }
-    var description by remember(editingBroadcast?.id) {
-        mutableStateOf(editingBroadcast?.snippet?.description ?: "")
-    }
-    var privacy by remember(editingBroadcast?.id) {
-        mutableStateOf(
-            editingBroadcast?.status?.privacyStatus ?: YouTubeLiveManager.PRIVACY_PUBLIC
-        )
-    }
-    var thumbnailUri by remember(editingBroadcast?.id) { mutableStateOf<Uri?>(null) }
-    var creating by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    BackHandler { mainViewModel.setShowLivestreamSetup(false) }
+    val ui by viewModel.uiState.collectAsState()
+    val mainUi by mainViewModel.uiState.collectAsState()
+    val savedBroadcast = mainUi.savedBroadcast
 
     val pickThumbnail = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
-        thumbnailUri = uri
-        error = null
+        viewModel.setThumbnailUri(uri)
     }
-
-    var broadcasts by remember { mutableStateOf<List<BroadcastItem>?>(null) }
-    var loadingBroadcasts by remember { mutableStateOf(true) }
-    var broadcastsError by remember { mutableStateOf<String?>(null) }
-    var selectingId by remember { mutableStateOf<String?>(null) }
-    var broadcastToDelete by remember { mutableStateOf<BroadcastItem?>(null) }
-    var deletingId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        val result = YouTubeLiveManager.listScheduledBroadcasts(context)
-        loadingBroadcasts = false
-        result.onSuccess { broadcasts = it }
-        result.onFailure { broadcastsError = it.message ?: "Could not load your livestreams." }
-    }
-
-    // Reads the picked thumbnail (if any) on IO. Returns null on failure
-    // (error is already set); (null, null) means no thumbnail was picked.
-    suspend fun loadThumbnail(): Pair<ByteArray?, String?>? {
-        if (thumbnailUri == null) return null to null
-        val (bytes, mime) = withContext(Dispatchers.IO) {
-            readThumbnailBytes(context, thumbnailUri!!)
-        }
-        if (bytes == null) {
-            error = "Could not read the thumbnail image."
-            return null
-        }
-        if (bytes.size > 50 * 1024 * 1024) {
-            error = "Thumbnail must be under 50 MB."
-            return null
-        }
-        return bytes to mime
-    }
-
-    // Tapping the form tab always opens a fresh create form — no stream
-    // is loaded into it until Change is tapped on a stream.
-    fun selectTab(tab: Int) {
-        if (tab == 1 && selectedTab != 1) {
-            editingBroadcast = null
-        }
-        selectedTab = tab
-    }
-
-    // Bottom button of the form tab. Create mode (editingBroadcast == null)
-    // creates a new livestream and makes it the current one. Change mode
-    // updates the edited stream: if it is the current one the screen
-    // closes with it saved; any other stream just updates in the list.
-    fun submit() {
-        if (creating) return
-        creating = true
-        error = null
-        scope.launch {
-            val thumb = loadThumbnail()
-            if (thumb == null) {
-                creating = false
-                return@launch
-            }
-            val (thumbBytes, thumbMime) = thumb
-            val editing = editingBroadcast
-            val result = if (editing != null && editing.id != null) {
-                val base = if (editing.id == savedBroadcast?.id) {
-                    savedBroadcast!!
-                } else {
-                    SavedBroadcast(
-                        id = editing.id,
-                        title = editing.snippet?.title?.ifBlank { null }
-                            ?: YouTubeLiveManager.DEFAULT_TITLE,
-                        description = editing.snippet?.description ?: "",
-                        privacyStatus = editing.status?.privacyStatus
-                            ?: YouTubeLiveManager.PRIVACY_PUBLIC,
-                        rtmpUrl = "",
-                        streamKey = "",
-                        liveChatId = editing.snippet?.liveChatId
-                    )
-                }
-                YouTubeLiveManager.updateLivestream(
-                    context = context,
-                    broadcast = base,
-                    title = title,
-                    description = description,
-                    privacyStatus = privacy,
-                    thumbnailBytes = thumbBytes,
-                    thumbnailMime = thumbMime
-                )
-            } else {
-                YouTubeLiveManager.createLivestream(
-                    context = context,
-                    title = title,
-                    description = description,
-                    privacyStatus = privacy,
-                    thumbnailBytes = thumbBytes,
-                    thumbnailMime = thumbMime
-                )
-            }
-            creating = false
-            result.onSuccess { updated ->
-                if (editing != null) {
-                    if (editing.id == savedBroadcast?.id) {
-                        onSaved(updated)
-                    } else {
-                        broadcasts = broadcasts?.map { item ->
-                            if (item.id == updated.id) {
-                                item.copy(
-                                    snippet = item.snippet?.copy(
-                                        title = updated.title,
-                                        description = updated.description
-                                    ),
-                                    status = item.status?.copy(
-                                        privacyStatus = updated.privacyStatus
-                                    )
-                                )
-                            } else {
-                                item
-                            }
-                        }
-                        editingBroadcast = null
-                        selectedTab = 0
-                    }
-                } else {
-                    onSaved(updated)
-                }
-            }
-            result.onFailure {
-                error = it.message ?: if (editing != null) {
-                    "Could not update the livestream."
-                } else {
-                    "Could not create the livestream."
-                }
-            }
-        }
+        viewModel.loadBroadcasts()
     }
 
     Surface(
@@ -236,7 +91,7 @@ fun CreateLivestreamScreen(
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 TextButton(
-                    onClick = onBack,
+                    onClick = { mainViewModel.setShowLivestreamSetup(false) },
                     modifier = Modifier.align(Alignment.CenterStart)
                 ) {
                     Text(
@@ -263,21 +118,21 @@ fun CreateLivestreamScreen(
             ) {
                 SourceOption(
                     label = "Scheduled",
-                    selected = selectedTab == 0,
-                    onClick = { selectTab(0) },
+                    selected = ui.selectedTab == 0,
+                    onClick = { viewModel.selectTab(0) },
                     modifier = Modifier.weight(1f)
                 )
                 SourceOption(
-                    label = if (editingBroadcast == null) "Create new" else "Change details",
-                    selected = selectedTab == 1,
-                    onClick = { selectTab(1) },
+                    label = if (ui.editingBroadcast == null) "Create new" else "Change details",
+                    selected = ui.selectedTab == 1,
+                    onClick = { viewModel.selectTab(1) },
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            if (error != null) {
+            if (ui.error != null) {
                 Text(
-                    text = error!!,
+                    text = ui.error!!,
                     fontSize = 13.sp,
                     color = LiveRed,
                     modifier = Modifier
@@ -287,7 +142,7 @@ fun CreateLivestreamScreen(
                 )
             }
 
-            if (selectedTab == 0) {
+            if (ui.selectedTab == 0) {
             Surface(
                 color = CardBg,
                 shape = RoundedCornerShape(20.dp),
@@ -308,21 +163,21 @@ fun CreateLivestreamScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                     when {
-                        loadingBroadcasts -> {
+                        ui.loadingBroadcasts -> {
                             Text(
                                 text = "Loading…",
                                 fontSize = 13.sp,
                                 color = TextSecondary
                             )
                         }
-                        broadcastsError != null -> {
+                        ui.broadcastsError != null -> {
                             Text(
-                                text = broadcastsError!!,
+                                text = ui.broadcastsError!!,
                                 fontSize = 13.sp,
                                 color = LiveRed
                             )
                         }
-                        broadcasts.isNullOrEmpty() -> {
+                        ui.broadcasts.isNullOrEmpty() -> {
                             Text(
                                 text = "No scheduled or live livestreams on YouTube yet.",
                                 fontSize = 13.sp,
@@ -330,9 +185,9 @@ fun CreateLivestreamScreen(
                             )
                         }
                         else -> {
-                            broadcasts!!.forEach { item ->
+                            ui.broadcasts!!.forEach { item ->
                                 val isCurrent = savedBroadcast?.id == item.id
-                                val isSelecting = selectingId == item.id
+                                val isSelecting = ui.selectingId == item.id
                                 Surface(
                                     color = if (isCurrent) FieldBg else Color.Transparent,
                                     shape = RoundedCornerShape(12.dp),
@@ -405,20 +260,7 @@ fun CreateLivestreamScreen(
                                                         enabled = !isCurrent && !isSelecting,
                                                         role = Role.Button
                                                     ) {
-                                                        selectingId = item.id
-                                                        error = null
-                                                        scope.launch {
-                                                            val result =
-                                                                YouTubeLiveManager.useExistingBroadcast(
-                                                                    context, item
-                                                                )
-                                                            selectingId = null
-                                                            result.onSuccess { onSaved(it) }
-                                                            result.onFailure {
-                                                                error = it.message
-                                                                    ?: "Could not use this livestream."
-                                                            }
-                                                        }
+                                                        viewModel.useBroadcast(item)
                                                     }
                                                     .padding(vertical = 10.dp)
                                                     // Fixed width so Change and Delete start
@@ -440,9 +282,7 @@ fun CreateLivestreamScreen(
                                                         enabled = item.id != null,
                                                         role = Role.Button
                                                     ) {
-                                                        editingBroadcast = item
-                                                        selectedTab = 1
-                                                        error = null
+                                                        viewModel.selectForChange(item)
                                                     }
                                                     .padding(vertical = 10.dp)
                                                     // Fixed width, matched to the first
@@ -453,23 +293,23 @@ fun CreateLivestreamScreen(
                                             )
                                             if (item.id != null) {
                                                 Text(
-                                                    text = if (deletingId == item.id) {
+                                                    text = if (ui.deletingId == item.id) {
                                                         "Deleting"
                                                     } else {
                                                         "Delete"
                                                     },
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (deletingId == item.id) {
+                                                    color = if (ui.deletingId == item.id) {
                                                         TextSecondary
                                                     } else {
                                                         LiveRed
                                                     },
                                                     modifier = Modifier
                                                         .clickable(
-                                                            enabled = deletingId != item.id,
+                                                            enabled = ui.deletingId != item.id,
                                                             role = Role.Button
-                                                        ) { broadcastToDelete = item }
+                                                        ) { viewModel.requestDelete(item) }
                                                         .padding(vertical = 10.dp)
                                                 )
                                             }
@@ -491,8 +331,8 @@ fun CreateLivestreamScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it.take(100) },
+                    value = ui.title,
+                    onValueChange = { viewModel.setTitle(it) },
                     placeholder = { Text("Live stream", color = TextSecondary.copy(alpha = 0.6f)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -518,8 +358,8 @@ fun CreateLivestreamScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it.take(5000) },
+                    value = ui.description,
+                    onValueChange = { viewModel.setDescription(it) },
                     placeholder = { Text("Say something about the stream", color = TextSecondary.copy(alpha = 0.6f)) },
                     minLines = 3,
                     maxLines = 6,
@@ -553,20 +393,20 @@ fun CreateLivestreamScreen(
                 ) {
                     SourceOption(
                         label = "Public",
-                        selected = privacy == YouTubeLiveManager.PRIVACY_PUBLIC,
-                        onClick = { privacy = YouTubeLiveManager.PRIVACY_PUBLIC },
+                        selected = ui.privacy == YouTubeLiveManager.PRIVACY_PUBLIC,
+                        onClick = { viewModel.setPrivacy(YouTubeLiveManager.PRIVACY_PUBLIC) },
                         modifier = Modifier.weight(1f)
                     )
                     SourceOption(
                         label = "Unlisted",
-                        selected = privacy == YouTubeLiveManager.PRIVACY_UNLISTED,
-                        onClick = { privacy = YouTubeLiveManager.PRIVACY_UNLISTED },
+                        selected = ui.privacy == YouTubeLiveManager.PRIVACY_UNLISTED,
+                        onClick = { viewModel.setPrivacy(YouTubeLiveManager.PRIVACY_UNLISTED) },
                         modifier = Modifier.weight(1f)
                     )
                     SourceOption(
                         label = "Private",
-                        selected = privacy == YouTubeLiveManager.PRIVACY_PRIVATE,
-                        onClick = { privacy = YouTubeLiveManager.PRIVACY_PRIVATE },
+                        selected = ui.privacy == YouTubeLiveManager.PRIVACY_PRIVATE,
+                        onClick = { viewModel.setPrivacy(YouTubeLiveManager.PRIVACY_PRIVATE) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -582,16 +422,16 @@ fun CreateLivestreamScreen(
                 Spacer(Modifier.height(6.dp))
                 // In change mode the stream's current thumbnail is shown
                 // until a new one is picked.
-                val currentThumbUrl = if (thumbnailUri == null) {
-                    editingBroadcast?.snippet?.thumbnails?.let {
+                val currentThumbUrl = if (ui.thumbnailUri == null) {
+                    ui.editingBroadcast?.snippet?.thumbnails?.let {
                         it.medium?.url ?: it.high?.url ?: it.default?.url
                     }
                 } else {
                     null
                 }
-                if (thumbnailUri != null) {
+                if (ui.thumbnailUri != null) {
                     AsyncImage(
-                        model = thumbnailUri,
+                        model = ui.thumbnailUri,
                         contentDescription = "Thumbnail preview",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -622,7 +462,7 @@ fun CreateLivestreamScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (thumbnailUri == null && currentThumbUrl == null) {
+                        text = if (ui.thumbnailUri == null && currentThumbUrl == null) {
                             "Pick a thumbnail"
                         } else {
                             "Change thumbnail"
@@ -636,9 +476,9 @@ fun CreateLivestreamScreen(
                 // uploaded and YouTube picks a frame. (YouTube's API has no
                 // way to delete a thumbnail already on YouTube — that can
                 // only be done in YouTube Studio.)
-                if (thumbnailUri != null) {
+                if (ui.thumbnailUri != null) {
                     TextButton(
-                        onClick = { thumbnailUri = null },
+                        onClick = { viewModel.setThumbnailUri(null) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -661,8 +501,8 @@ fun CreateLivestreamScreen(
             }
 
             Button(
-                onClick = { submit() },
-                enabled = !creating,
+                onClick = { viewModel.submit() },
+                enabled = !ui.creating,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,
                     contentColor = Color.White,
@@ -676,8 +516,8 @@ fun CreateLivestreamScreen(
             ) {
                 Text(
                     text = when {
-                        creating -> if (editingBroadcast == null) "Creating…" else "Updating…"
-                        editingBroadcast == null -> "Create"
+                        ui.creating -> if (ui.editingBroadcast == null) "Creating…" else "Updating…"
+                        ui.editingBroadcast == null -> "Create"
                         else -> "Save changes"
                     },
                     fontSize = 16.sp,
@@ -688,10 +528,10 @@ fun CreateLivestreamScreen(
         }
     }
 
-    val itemToDelete = broadcastToDelete
+    val itemToDelete = ui.broadcastToDelete
     if (itemToDelete != null) {
         AlertDialog(
-            onDismissRequest = { if (deletingId == null) broadcastToDelete = null },
+            onDismissRequest = { if (ui.deletingId == null) viewModel.cancelDelete() },
             title = { Text("Delete this livestream?") },
             text = {
                 Text(
@@ -702,27 +542,7 @@ fun CreateLivestreamScreen(
             },
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        val id = itemToDelete.id ?: run {
-                            broadcastToDelete = null
-                            return@TextButton
-                        }
-                        broadcastToDelete = null
-                        deletingId = id
-                        error = null
-                        scope.launch {
-                            val result = YouTubeLiveManager.deleteLivestream(context, itemToDelete)
-                            deletingId = null
-                            result.onSuccess {
-                                broadcasts = broadcasts?.filterNot { it.id == id }
-                                if (editingBroadcast?.id == id) editingBroadcast = null
-                                onBroadcastDeleted(id)
-                            }
-                            result.onFailure {
-                                error = it.message ?: "Could not delete this livestream."
-                            }
-                        }
-                    }
+                    onClick = { viewModel.confirmDelete() }
                 ) {
                     Text(
                         text = "Delete",
@@ -732,21 +552,11 @@ fun CreateLivestreamScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { broadcastToDelete = null }) {
+                TextButton(onClick = { viewModel.cancelDelete() }) {
                     Text("Cancel")
                 }
             }
         )
-    }
-}
-
-private fun readThumbnailBytes(context: Context, uri: Uri): Pair<ByteArray?, String?> {
-    return try {
-        val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        bytes to mime
-    } catch (_: Exception) {
-        null to null
     }
 }
 
