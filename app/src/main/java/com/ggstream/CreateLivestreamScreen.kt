@@ -383,7 +383,7 @@ fun CreateLivestreamScreen(
                                         Spacer(Modifier.height(6.dp))
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             Text(
                                                 text = if (isSelecting) {
@@ -426,8 +426,9 @@ fun CreateLivestreamScreen(
                                                     // is "Use this", "Current" or "Loading…"
                                                     // and the widths differ. Sized with the
                                                     // Change width below so the gaps between
-                                                    // the three texts stay even.
-                                                    .width(68.dp)
+                                                    // the three texts stay even, and kept
+                                                    // tight so the gaps don't get wide.
+                                                    .width(64.dp)
                                             )
                                             Text(
                                                 text = "Change",
@@ -447,8 +448,8 @@ fun CreateLivestreamScreen(
                                                     // Fixed width, matched to the first
                                                     // action, so Delete starts at the same
                                                     // x in every row and the gaps between
-                                                    // the three texts stay even.
-                                                    .width(58.dp)
+                                                    // the three texts stay even and tight.
+                                                    .width(54.dp)
                                             )
                                             if (item.id != null) {
                                                 Text(
