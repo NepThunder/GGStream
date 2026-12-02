@@ -672,11 +672,20 @@ class StreamService : Service() {
                 displayManager.registerDisplayListener(displayListener, mainHandler)
             } catch (_: Exception) {
             }
+            // Show the status bar (time, notifications) in the capture
+            // too. A VirtualDisplay leaves system decorations out by
+            // default; SHOULD_SHOW_SYSTEM_DECORATIONS (Android 14+)
+            // opts back in. The navigation bar is part of the mirrored
+            // content and already shows without it.
+            var displayFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                displayFlags = displayFlags or DisplayManager.VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+            }
             virtualDisplay = try {
                 projection.createVirtualDisplay(
                     "LiveStream",
                     quality.width, quality.height, dpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    displayFlags,
                     videoEncoder.surface, null, null
                 )
             } catch (e: Exception) {
