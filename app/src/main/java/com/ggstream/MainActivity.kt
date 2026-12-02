@@ -1214,22 +1214,26 @@ fun LiveStreamScreen(
     var bitrateText by remember {
         mutableStateOf(
             if (initialBitrateKbps in 2000..20000) {
-                // 1080p30 needs at least 6000 Kbps; a saved value below
-                // that is raised to the 14000 Kbps default.
-                if (initialQuality == StreamService.QUALITY_1080P30 && initialBitrateKbps < 6000) "14000"
+                // 1080p30 is 6000..16000 Kbps; a saved value outside
+                // that is reset to the 14000 Kbps default.
+                if (initialQuality == StreamService.QUALITY_1080P30 && (initialBitrateKbps < 6000 || initialBitrateKbps > 16000)) "14000"
                 else initialBitrateKbps.toString()
             } else defaultKbps(initialQuality)
         )
     }
     val enteredBitrateKbps = bitrateText.toIntOrNull() ?: 0
-    // 1080p30 needs at least 6 Mbps (YouTube recommends 14); 720p60
-    // keeps the old 2 Mbps floor.
+    // 1080p30 is 6..16 Mbps (YouTube recommends 14); 720p60
+    // keeps the old 2..20 Mbps range.
     val minBitrateKbps = if (quality == StreamService.QUALITY_1080P30) 6000 else 2000
-    val bitrateKbps = enteredBitrateKbps.coerceIn(minBitrateKbps, 20000)
-    // 1080p30 cannot go live below 6 Mbps. An empty field is unset,
-    // not under 6, so only an entered 1..5999 Kbps blocks Go live.
+    val maxBitrateKbps = if (quality == StreamService.QUALITY_1080P30) 16000 else 20000
+    val bitrateKbps = enteredBitrateKbps.coerceIn(minBitrateKbps, maxBitrateKbps)
+    // 1080p30 cannot go live below 6 Mbps or above 16 Mbps. An empty
+    // field is unset, so only an entered value outside 6000..16000
+    // Kbps blocks Go live.
     val bitrateTooLowFor1080p =
         quality == StreamService.QUALITY_1080P30 && enteredBitrateKbps in 1..5999
+    val bitrateTooHighFor1080p =
+        quality == StreamService.QUALITY_1080P30 && enteredBitrateKbps > 16000
     val live = state.isStreaming
     val recording = state.isRecording
     val liveSource = state.source
@@ -1501,13 +1505,6 @@ fun LiveStreamScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "Above 12 Mbps, YouTube re-encodes anyway — mostly wasted bandwidth.",
-                        fontSize = 12.sp,
-                        color = TextSecondary
-                    )
-                } else if (quality == StreamService.QUALITY_1080P30 && enteredBitrateKbps > 17000) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Above 17 Mbps, YouTube re-encodes anyway — mostly wasted bandwidth.",
                         fontSize = 12.sp,
                         color = TextSecondary
                     )
@@ -1876,7 +1873,7 @@ fun LiveStreamScreen(
         } else if (streamMode == StreamService.STREAM_MODE_YOUTUBE && connectMethod == StreamService.CONNECT_YOUTUBE) {
             Button(
                 onClick = { onGoLiveYouTube(source, quality, bitrateKbps, effectiveAudioSource) },
-                enabled = ytSignedIn && savedBroadcast != null && !goLiveStarting && !bitrateTooLowFor1080p,
+                enabled = ytSignedIn && savedBroadcast != null && !goLiveStarting && !bitrateTooLowFor1080p && !bitrateTooHighFor1080p,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,
                     contentColor = Color.White,
@@ -1894,6 +1891,7 @@ fun LiveStreamScreen(
                         !ytSignedIn -> "Connect YouTube to go live"
                         savedBroadcast == null -> "Set up livestream to go live"
                         bitrateTooLowFor1080p -> "1080p30 needs at least 6 Mbps"
+                        bitrateTooHighFor1080p -> "1080p30 max is 16 Mbps"
                         else -> "Go live"
                     },
                     fontSize = 16.sp,
@@ -1917,7 +1915,7 @@ fun LiveStreamScreen(
         ) {
             Button(
                 onClick = { onStart(youtubeUrl, youtubeKey, source, quality, bitrateKbps, effectiveAudioSource) },
-                enabled = youtubeKey.isNotBlank() && !goLiveStarting && !bitrateTooLowFor1080p,
+                enabled = youtubeKey.isNotBlank() && !goLiveStarting && !bitrateTooLowFor1080p && !bitrateTooHighFor1080p,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,
                     contentColor = Color.White,
@@ -1933,6 +1931,7 @@ fun LiveStreamScreen(
                     text = when {
                         goLiveStarting -> "Starting…"
                         bitrateTooLowFor1080p -> "1080p30 needs at least 6 Mbps"
+                        bitrateTooHighFor1080p -> "1080p30 max is 16 Mbps"
                         else -> "Go live via RTMP"
                     },
                     fontSize = 16.sp,
