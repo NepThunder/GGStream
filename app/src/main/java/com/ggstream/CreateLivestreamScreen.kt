@@ -421,6 +421,11 @@ fun CreateLivestreamScreen(
                                                         }
                                                     }
                                                     .padding(vertical = 10.dp)
+                                                    // Fixed width so Change and Delete start
+                                                    // at the same x in every row: this text
+                                                    // is "Use this", "Current" or "Loading…"
+                                                    // and the widths differ.
+                                                    .width(76.dp)
                                             )
                                             Text(
                                                 text = "Change",
