@@ -69,6 +69,7 @@ import java.util.concurrent.atomic.AtomicLong
 data class StreamUiState(
     val isStreaming: Boolean = false,
     val isRecording: Boolean = false,
+    val isRecordingPaused: Boolean = false,
     val recordingStartedAtMs: Long = 0,
     val recordingFileName: String? = null,
     val recordingBytes: Long = 0,
@@ -98,6 +99,8 @@ class StreamService : Service() {
         const val ACTION_START = "com.ggstream.ACTION_START"
         const val ACTION_RECORD = "com.ggstream.ACTION_RECORD"
         const val ACTION_STOP = "com.ggstream.ACTION_STOP"
+        const val ACTION_PAUSE_RECORDING = "com.ggstream.ACTION_PAUSE_RECORDING"
+        const val ACTION_RESUME_RECORDING = "com.ggstream.ACTION_RESUME_RECORDING"
         const val ACTION_SHOW_CHAT = "com.ggstream.ACTION_SHOW_CHAT"
         const val ACTION_SET_CHAT_ENABLED = "com.ggstream.ACTION_SET_CHAT_ENABLED"
         const val EXTRA_CHAT_ENABLED = "chat_enabled"
@@ -213,6 +216,17 @@ class StreamService : Service() {
     private var recordingPfd: ParcelFileDescriptor? = null
     private var recordingFileName: String? = null
     private var recordingStartedAtMs: Long = 0
+    // User pause (notification Pause/Resume). While paused, video and
+    // audio packets are dropped in onOutput and the paused time is
+    // subtracted from every later packet's relMs, so the MP4 timeline
+    // is continuous — the paused time is skipped, not recorded.
+    // recordingPausedTotalMs is the sum of completed pauses; the
+    // in-progress pause is measured from recordingPauseStartedAtMs.
+    @Volatile
+    private var recordingPaused = false
+    private var recordingPauseStartedAtMs: Long = 0
+    private var recordingPausedTotalMs: Long = 0
+    private var recordingStartWallMs: Long = 0
     private enum class AdaptiveState { ACTIVE, SUSPENDED, PROBING }
     // Cross-thread state: the adaptive job runs on Dispatchers.IO and the
     // MediaCodec output callbacks run on the codec callback thread. These
@@ -295,6 +309,14 @@ class StreamService : Service() {
                 stopStreaming()
                 stopSelf()
                 return START_NOT_STICKY
+            }
+            ACTION_PAUSE_RECORDING -> {
+                pauseRecording()
+                return START_STICKY
+            }
+            ACTION_RESUME_RECORDING -> {
+                resumeRecording()
+                return START_STICKY
             }
             ACTION_SHOW_CHAT -> {
                 showChatOverlay()
@@ -504,6 +526,10 @@ class StreamService : Service() {
     ): Pair<VideoEncoder, AudioEncoder> {
         videoPtsBaseUs = -1L
         audioPtsBaseUs = -1L
+        recordingPaused = false
+        recordingPauseStartedAtMs = 0
+        recordingPausedTotalMs = 0
+        recordingStartWallMs = 0
         lastVideoRelMs = 0L
         lastVideoFrameAtMs = 0L
         videoFramesPushed.set(0)
@@ -522,7 +548,10 @@ class StreamService : Service() {
             onOutput = { data, ptsUs, isKeyframe ->
                 try {
                     if (videoPtsBaseUs < 0) videoPtsBaseUs = ptsUs
-                    val relMs = ((ptsUs - videoPtsBaseUs) / 1000).coerceAtLeast(0)
+                    val relMs = ((ptsUs - videoPtsBaseUs) / 1000 - recordingPausedTotalMs).coerceAtLeast(0)
+                    // Paused: drop the frame — it is never written, and
+                    // the relMs offset above keeps the timeline seamless.
+                    if (recording && recordingPaused) return@onOutput
                     if (recording) {
                         lastVideoRelMs = relMs
                         lastVideoFrameAtMs = SystemClock.elapsedRealtime()
@@ -591,7 +620,10 @@ class StreamService : Service() {
             onOutput = { data, ptsUs ->
                 try {
                     if (audioPtsBaseUs < 0) audioPtsBaseUs = ptsUs
-                    val relMs = ((ptsUs - audioPtsBaseUs) / 1000).coerceAtLeast(0)
+                    val relMs = ((ptsUs - audioPtsBaseUs) / 1000 - recordingPausedTotalMs).coerceAtLeast(0)
+                    // Paused: drop the frame — same as video, the relMs
+                    // offset keeps the audio timeline seamless.
+                    if (recording && recordingPaused) return@onOutput
                     val n = audioFramesPushed.incrementAndGet()
                     if (n == 1L || n % 1000L == 0L) {
                         Log.i("StreamService", "audio frame #$n rawPtsUs=$ptsUs baseUs=$audioPtsBaseUs relMs=$relMs bytes=${data.size}")
@@ -940,6 +972,7 @@ class StreamService : Service() {
             }
             recording = true
             recordingStartedAtMs = SystemClock.elapsedRealtime()
+            recordingStartWallMs = System.currentTimeMillis()
 
             if (!setupCapture(youtubeVideo, recQuality)) {
                 stopStreaming()
@@ -1013,8 +1046,12 @@ class StreamService : Service() {
         adaptiveJob = scope.launch {
             while (isActive && running.get() && recording) {
                 try {
-                    val now = SystemClock.elapsedRealtime()
-                    when (adaptiveState) {
+                    // A user pause is not a static screen — the adaptive
+                    // job must not suspend or probe while paused, or it
+                    // would fight the pause and resume the encoder.
+                    if (!recordingPaused) {
+                        val now = SystemClock.elapsedRealtime()
+                        when (adaptiveState) {
                         AdaptiveState.ACTIVE -> {
                             if (ENABLE_ADAPTIVE_RECORDING && adaptiveSuspendVerified != false &&
                                 now - lastNonKeyframeAtMs >= ADAPTIVE_STATIC_MS) {
@@ -1038,6 +1075,7 @@ class StreamService : Service() {
                                     suspendForAdaptive()
                                 }
                             }
+                        }
                         }
                     }
                 } catch (_: Exception) {
@@ -1392,6 +1430,44 @@ class StreamService : Service() {
         }
     }
 
+    // User pause/resume for recording (notification Pause/Resume
+    // button). Pausing drops video and audio packets in onOutput and
+    // the paused time is subtracted from later packets' relMs, so the
+    // MP4 skips the paused time. The encoders keep running — a pause
+    // can never break the recording the way a suspend/resume could.
+    private fun pauseRecording() {
+        if (!recording || recordingPaused) return
+        recordingPaused = true
+        recordingPauseStartedAtMs = SystemClock.elapsedRealtime()
+        updateState { it.copy(isRecordingPaused = true) }
+        updateNotification(pausedNotificationText())
+    }
+
+    private fun resumeRecording() {
+        if (!recording || !recordingPaused) return
+        recordingPausedTotalMs += SystemClock.elapsedRealtime() - recordingPauseStartedAtMs
+        recordingPauseStartedAtMs = 0
+        recordingPaused = false
+        youtubeEncoder?.requestSyncFrame()
+        updateState { it.copy(isRecordingPaused = false) }
+        updateNotification("Recording — tap Stop to finish")
+    }
+
+    private fun pausedNotificationText(): String {
+        val frozenMs = (recordingPauseStartedAtMs - recordingStartedAtMs - recordingPausedTotalMs)
+            .coerceAtLeast(0)
+        return "Paused at ${formatRecDuration(frozenMs)} — tap Resume to continue"
+    }
+
+    private fun formatRecDuration(durationMs: Long): String {
+        val totalSeconds = durationMs / 1000
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val seconds = totalSeconds % 60
+        return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds)
+        else "%d:%02d".format(minutes, seconds)
+    }
+
     private fun stopStreaming() {
         // Diagnostics disabled 2026-12-01. Uncomment to re-enable.
         // Diagnostics.logEvent("stopped (was ${Diagnostics.currentMode})")
@@ -1464,8 +1540,13 @@ class StreamService : Service() {
         if (recording) {
             recording = false
             try {
+                // If paused at stop, the video ends at the pause, not
+                // now — otherwise the paused time is added back as a
+                // frozen frame on the last video frame.
+                val endNowMs = if (recordingPaused) recordingPauseStartedAtMs
+                else SystemClock.elapsedRealtime()
                 val videoEndMs = if (lastVideoFrameAtMs > 0L) {
-                    (lastVideoRelMs + (SystemClock.elapsedRealtime() - lastVideoFrameAtMs)).coerceAtLeast(0)
+                    (lastVideoRelMs + (endNowMs - lastVideoFrameAtMs)).coerceAtLeast(0)
                 } else {
                     0L
                 }
@@ -1480,7 +1561,11 @@ class StreamService : Service() {
             } catch (_: Exception) {
             }
         }
-        updateState { it.copy(isStreaming = false, isRecording = false) }
+        recordingPaused = false
+        recordingPauseStartedAtMs = 0
+        recordingPausedTotalMs = 0
+        recordingStartWallMs = 0
+        updateState { it.copy(isStreaming = false, isRecording = false, isRecordingPaused = false) }
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) {
@@ -1516,14 +1601,32 @@ class StreamService : Service() {
             .setSmallIcon(android.R.drawable.ic_media_play)
             .addAction(android.R.drawable.ic_media_pause, "Stop", stopPending)
             .setOngoing(true)
-        if (recording && recordingStartedAtMs > 0) {
-            // Live-updating elapsed timer in the notification. The
-            // chronometer counts from the wall-clock start, derived
-            // from the monotonic recording start; the system redraws
-            // it every second without re-issuing the notification.
-            val startWallMs = System.currentTimeMillis() -
-                (SystemClock.elapsedRealtime() - recordingStartedAtMs)
-            builder.setUsesChronometer(true).setWhen(startWallMs)
+        if (recording) {
+            // Pause/Resume action, label follows the current state.
+            // Distinct request codes so a stale Pause can never fire
+            // after a resume (and vice versa).
+            val pauseResumeIntent = Intent(this, StreamService::class.java).apply {
+                action = if (recordingPaused) ACTION_RESUME_RECORDING else ACTION_PAUSE_RECORDING
+            }
+            val pauseResumePending = PendingIntent.getService(
+                this, if (recordingPaused) 3 else 2, pauseResumeIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                android.R.drawable.ic_media_pause,
+                if (recordingPaused) "Resume" else "Pause",
+                pauseResumePending
+            )
+            if (!recordingPaused && recordingStartWallMs > 0) {
+                // Live-updating elapsed timer in the notification.
+                // The chronometer counts from the wall-clock start
+                // plus the completed paused time, so it excludes
+                // pauses; the system redraws it every second without
+                // re-issuing the notification. While paused there is
+                // no chronometer — the text carries the frozen time.
+                builder.setUsesChronometer(true)
+                    .setWhen(recordingStartWallMs + recordingPausedTotalMs)
+            }
         }
         if (chatAvailable) {
             val chatIntent = Intent(this, StreamService::class.java).apply { action = ACTION_SHOW_CHAT }
