@@ -1516,6 +1516,15 @@ class StreamService : Service() {
             .setSmallIcon(android.R.drawable.ic_media_play)
             .addAction(android.R.drawable.ic_media_pause, "Stop", stopPending)
             .setOngoing(true)
+        if (recording && recordingStartedAtMs > 0) {
+            // Live-updating elapsed timer in the notification. The
+            // chronometer counts from the wall-clock start, derived
+            // from the monotonic recording start; the system redraws
+            // it every second without re-issuing the notification.
+            val startWallMs = System.currentTimeMillis() -
+                (SystemClock.elapsedRealtime() - recordingStartedAtMs)
+            builder.setUsesChronometer(true).setWhen(startWallMs)
+        }
         if (chatAvailable) {
             val chatIntent = Intent(this, StreamService::class.java).apply { action = ACTION_SHOW_CHAT }
             val chatPending = PendingIntent.getService(
