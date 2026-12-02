@@ -1215,17 +1215,17 @@ fun LiveStreamScreen(
         mutableStateOf(
             if (initialBitrateKbps in 2000..20000) {
                 val savedMbps = initialBitrateKbps / 1000
-                // 1080p30 needs at least 12 Mbps; a saved value below
+                // 1080p30 needs at least 6 Mbps; a saved value below
                 // that is raised to the 14 Mbps default.
-                if (initialQuality == StreamService.QUALITY_1080P30 && savedMbps < 12) "14"
+                if (initialQuality == StreamService.QUALITY_1080P30 && savedMbps < 6) "14"
                 else savedMbps.toString()
             } else defaultMbps(initialQuality)
         )
     }
     val bitrateMbps = bitrateText.toIntOrNull() ?: 0
-    // 1080p30 needs at least 12 Mbps (YouTube recommends 14); 720p60
+    // 1080p30 needs at least 6 Mbps (YouTube recommends 14); 720p60
     // keeps the old 2 Mbps floor.
-    val minBitrateKbps = if (quality == StreamService.QUALITY_1080P30) 12000 else 2000
+    val minBitrateKbps = if (quality == StreamService.QUALITY_1080P30) 6000 else 2000
     val bitrateKbps = (bitrateMbps * 1000).coerceIn(minBitrateKbps, 20000)
     val live = state.isStreaming
     val recording = state.isRecording
@@ -1808,7 +1808,7 @@ fun LiveStreamScreen(
                                 value = youtubeKey,
                                 onValueChange = { youtubeKey = it },
                                 label = "Stream key",
-                                placeholder = "Paste your YouTube stream key",
+                                placeholder = "Your Stream Key",
                                 secret = true
                             )
                             Spacer(Modifier.height(6.dp))

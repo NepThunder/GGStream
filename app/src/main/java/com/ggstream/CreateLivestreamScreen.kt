@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -229,23 +230,25 @@ fun CreateLivestreamScreen(
                 .padding(horizontal = 20.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                ) {
                     Text(
                         text = "‹ Back",
-                        fontSize = 15.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = AccentRed
                     )
                 }
-                Spacer(Modifier.weight(1f))
                 Text(
                     text = "Livestream",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
-                    color = TextPrimary
+                    color = TextPrimary,
+                    modifier = Modifier.align(Alignment.Center)
                 )
-                Spacer(Modifier.width(64.dp))
             }
 
             Row(
@@ -628,15 +631,6 @@ fun CreateLivestreamScreen(
                         )
                     }
                 }
-                Text(
-                    text = if (currentThumbUrl != null) {
-                        "JPG or PNG, under 50 MB. Leave it to keep the current thumbnail."
-                    } else {
-                        "JPG or PNG, under 50 MB. If you skip it, YouTube picks a frame from the stream."
-                    },
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
             }
 
             Button(
@@ -663,17 +657,6 @@ fun CreateLivestreamScreen(
                     fontWeight = FontWeight.SemiBold
                 )
             }
-
-            Text(
-                text = if (editingBroadcast == null) {
-                    "Creating a livestream uses your YouTube connection — no stream key to copy. " +
-                        "Going live later uses this livestream automatically."
-                } else {
-                    "Saving updates this livestream on YouTube — same livestream, same stream key, no new one is created."
-                },
-                fontSize = 12.sp,
-                color = TextSecondary.copy(alpha = 0.7f)
-            )
             }
         }
     }
