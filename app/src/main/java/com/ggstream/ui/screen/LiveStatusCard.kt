@@ -70,7 +70,7 @@ fun LiveStatusCard(
                 Spacer(Modifier.height(16.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     StatItem(
-                        label = "Duration",
+                        label = if (serviceState.isRecordingPaused) "Paused" else "Duration",
                         value = formatDuration(serviceState.recordingDurationMs),
                         modifier = Modifier.weight(1f)
                     )

@@ -106,17 +106,22 @@ fun LiveStreamScreen(
             )
         }
 
-        serviceState.recordingSaved?.let { saved ->
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = saved,
-                fontSize = 13.sp,
-                color = TextPrimary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(CardBg, RoundedCornerShape(12.dp))
-                    .padding(12.dp)
-            )
+        // A finished recording's saved-file line is not shown while a
+        // live stream is running — it belongs to the previous recording,
+        // not the live UI.
+        if (!live) {
+            serviceState.recordingSaved?.let { saved ->
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = saved,
+                    fontSize = 13.sp,
+                    color = TextPrimary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(CardBg, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                )
+            }
         }
 
         Spacer(Modifier.height(24.dp))
