@@ -1227,6 +1227,10 @@ fun LiveStreamScreen(
     // keeps the old 2 Mbps floor.
     val minBitrateKbps = if (quality == StreamService.QUALITY_1080P30) 6000 else 2000
     val bitrateKbps = (bitrateMbps * 1000).coerceIn(minBitrateKbps, 20000)
+    // 1080p30 cannot go live below 6 Mbps. An empty field is unset,
+    // not under 6, so only an entered 1..5 Mbps blocks Go live.
+    val bitrateTooLowFor1080p =
+        quality == StreamService.QUALITY_1080P30 && bitrateMbps in 1..5
     val live = state.isStreaming
     val recording = state.isRecording
     val liveSource = state.source
@@ -1480,10 +1484,10 @@ fun LiveStreamScreen(
                     placeholder = "8",
                     keyboardType = KeyboardType.Number
                 )
-                if (quality == StreamService.QUALITY_1080P30 && bitrateMbps in 1..11) {
+                if (quality == StreamService.QUALITY_1080P30 && bitrateMbps in 1..5) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "1080p needs at least 12 Mbps — YouTube recommends 14 Mbps.",
+                        text = "1080p needs at least 6 Mbps — YouTube recommends 14 Mbps.",
                         fontSize = 12.sp,
                         color = LiveRed
                     )
@@ -1873,7 +1877,7 @@ fun LiveStreamScreen(
         } else if (streamMode == StreamService.STREAM_MODE_YOUTUBE && connectMethod == StreamService.CONNECT_YOUTUBE) {
             Button(
                 onClick = { onGoLiveYouTube(source, quality, bitrateKbps, effectiveAudioSource) },
-                enabled = ytSignedIn && savedBroadcast != null && !goLiveStarting,
+                enabled = ytSignedIn && savedBroadcast != null && !goLiveStarting && !bitrateTooLowFor1080p,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,
                     contentColor = Color.White,
@@ -1890,6 +1894,7 @@ fun LiveStreamScreen(
                         goLiveStarting -> "Starting…"
                         !ytSignedIn -> "Connect YouTube to go live"
                         savedBroadcast == null -> "Set up livestream to go live"
+                        bitrateTooLowFor1080p -> "1080p30 needs at least 6 Mbps"
                         else -> "Go live"
                     },
                     fontSize = 16.sp,
@@ -1913,7 +1918,7 @@ fun LiveStreamScreen(
         ) {
             Button(
                 onClick = { onStart(youtubeUrl, youtubeKey, source, quality, bitrateKbps, effectiveAudioSource) },
-                enabled = youtubeKey.isNotBlank() && !goLiveStarting,
+                enabled = youtubeKey.isNotBlank() && !goLiveStarting && !bitrateTooLowFor1080p,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AccentRed,
                     contentColor = Color.White,
@@ -1926,7 +1931,11 @@ fun LiveStreamScreen(
                     .height(56.dp)
             ) {
                 Text(
-                    text = if (goLiveStarting) "Starting…" else "Go live via RTMP",
+                    text = when {
+                        goLiveStarting -> "Starting…"
+                        bitrateTooLowFor1080p -> "1080p30 needs at least 6 Mbps"
+                        else -> "Go live via RTMP"
+                    },
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )

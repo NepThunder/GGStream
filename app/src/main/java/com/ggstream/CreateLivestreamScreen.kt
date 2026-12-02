@@ -631,6 +631,15 @@ fun CreateLivestreamScreen(
                         )
                     }
                 }
+                Text(
+                    text = if (currentThumbUrl != null) {
+                        "JPG or PNG, under 50 MB. Leave it to keep the current thumbnail."
+                    } else {
+                        "JPG or PNG, under 50 MB. If you skip it, YouTube picks a frame from the stream."
+                    },
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
             }
 
             Button(
