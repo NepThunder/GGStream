@@ -672,52 +672,28 @@ class StreamService : Service() {
                 displayManager.registerDisplayListener(displayListener, mainHandler)
             } catch (_: Exception) {
             }
-            // Show the status bar (time, notifications) in the capture
-            // too. A VirtualDisplay leaves system decorations out by
-            // default. The flags for opting back in are hidden APIs
-            // (not in the public SDK), so use their AOSP values
-            // directly: SHOULD_SHOW_SYSTEM_DECORATIONS = 1 << 9 (512),
-            // TRUSTED = 1 << 10 (1024). AOSP notes decorations do not
-            // work without TRUSTED, so try that first; if the system
-            // rejects TRUSTED for a third-party app, fall back to
-            // decorations without it, then to plain mirroring, so
-            // capture never breaks. Android 14+ only for the decor
-            // sets. The navigation bar is part of the mirrored content
-            // and already shows without any of this.
-            val decorFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                listOf(
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR or (1 shl 9) or (1 shl 10),
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR or (1 shl 9),
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+            virtualDisplay = try {
+                projection.createVirtualDisplay(
+                    "LiveStream",
+                    quality.width, quality.height, dpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    videoEncoder.surface, null, null
                 )
-            } else {
-                listOf(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR)
-            }
-            var vdError: Exception? = null
-            virtualDisplay = null
-            for (displayFlags in decorFlags) {
-                try {
-                    virtualDisplay = projection.createVirtualDisplay(
-                        "LiveStream",
-                        quality.width, quality.height, dpi,
-                        displayFlags,
-                        videoEncoder.surface, null, null
-                    )
-                    break
-                } catch (e: Exception) {
-                    vdError = e
-                    Log.w("StreamService", "createVirtualDisplay failed with flags=$displayFlags", e)
-                }
-            }
-            if (virtualDisplay == null) {
+            } catch (e: Exception) {
                 updateState {
                     it.copy(
                         isStreaming = false,
                         isRecording = false,
-                        error = "Could not capture the screen: ${vdError?.message}"
+                        error = "Could not capture the screen: ${e.message}"
                     )
                 }
-                Log.e("StreamService", "createVirtualDisplay failed", vdError)
+                Log.e("StreamService", "createVirtualDisplay failed", e)
+                return false
+            }
+            if (virtualDisplay == null) {
+                updateState {
+                    it.copy(isStreaming = false, isRecording = false, error = "Could not capture the screen.")
+                }
                 return false
             }
         } else {
