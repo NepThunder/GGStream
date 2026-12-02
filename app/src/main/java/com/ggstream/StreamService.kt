@@ -456,10 +456,10 @@ class StreamService : Service() {
 
     private fun resolveQuality(qualityName: String, bitrateKbps: Int): Quality {
         val base = qualityFor(qualityName)
-        // 1080p30 is 6..16 Mbps (YouTube recommends 14); a value
-        // outside that falls back to the 14 Mbps default.
+        // 1080p30 is 6..14 Mbps, 720p60 is 2..10 Mbps; a value
+        // outside that falls back to the quality's default.
         val minKbps = if (qualityName == QUALITY_1080P30) 6000 else 2000
-        val maxKbps = if (qualityName == QUALITY_1080P30) 16000 else 20000
+        val maxKbps = if (qualityName == QUALITY_1080P30) 14000 else 10000
         return if (bitrateKbps in minKbps..maxKbps) base.copy(bitrateKbps = bitrateKbps) else base
     }
 
