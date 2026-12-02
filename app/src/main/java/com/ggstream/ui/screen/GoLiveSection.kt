@@ -22,6 +22,7 @@ import com.ggstream.AccentRedDark
 import com.ggstream.CardBg
 import com.ggstream.LiveRed
 import com.ggstream.StreamService
+import com.ggstream.TextSecondary
 import com.ggstream.ui.viewmodel.LiveStreamViewModel
 import com.ggstream.ui.viewmodel.MainViewModel
 
