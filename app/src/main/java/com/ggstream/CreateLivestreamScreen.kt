@@ -387,7 +387,7 @@ fun CreateLivestreamScreen(
                                         ) {
                                             Text(
                                                 text = if (isSelecting) {
-                                                    "Loading…"
+                                                    "Loading"
                                                 } else if (isCurrent) {
                                                     "Current"
                                                 } else {
@@ -428,7 +428,7 @@ fun CreateLivestreamScreen(
                                                     // Change width below so the gaps between
                                                     // the three texts stay even, and kept
                                                     // tight so the gaps don't get wide.
-                                                    .width(64.dp)
+                                                    .width(50.dp)
                                             )
                                             Text(
                                                 text = "Change",
@@ -454,7 +454,7 @@ fun CreateLivestreamScreen(
                                             if (item.id != null) {
                                                 Text(
                                                     text = if (deletingId == item.id) {
-                                                        "Deleting…"
+                                                        "Deleting"
                                                     } else {
                                                         "Delete"
                                                     },
