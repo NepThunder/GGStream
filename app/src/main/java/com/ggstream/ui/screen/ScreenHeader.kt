@@ -36,7 +36,7 @@ fun ScreenHeader(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .background(AccentRed, RoundedCornerShape(10.dp))
-                .clickable { mainViewModel.cycleTheme() }
+                .clickable { onCycleTheme() }
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Text(
