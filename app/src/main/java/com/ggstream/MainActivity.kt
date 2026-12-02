@@ -2200,19 +2200,14 @@ fun LiveStreamScreen(
                                 inactiveTrackColor = Border
                             )
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(12.dp))
                         Text(
                             text = "$recBitrateMbps Mbps",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = AccentText,
                             textAlign = TextAlign.End,
-                            // 52dp fits the widest value ("16 Mbps", ~48dp)
-                            // with just enough slack not to clip; with the
-                            // 8dp spacer the gap to the slider is ~12dp at
-                            // max, and the slider (weight 1f) gains the
-                            // ~24dp this frees.
-                            modifier = Modifier.width(52.dp)
+                            modifier = Modifier.width(72.dp)
                         )
                     }
                 }
