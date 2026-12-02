@@ -6,10 +6,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -382,76 +383,80 @@ fun CreateLivestreamScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(16.dp)
                                         ) {
-                                            TextButton(
-                                                onClick = {
-                                                    selectingId = item.id
-                                                    error = null
-                                                    scope.launch {
-                                                        val result =
-                                                            YouTubeLiveManager.useExistingBroadcast(
-                                                                context, item
-                                                            )
-                                                        selectingId = null
-                                                        result.onSuccess { onSaved(it) }
-                                                        result.onFailure {
-                                                            error = it.message
-                                                                ?: "Could not use this livestream."
+                                            Text(
+                                                text = if (isSelecting) {
+                                                    "Loading…"
+                                                } else if (isCurrent) {
+                                                    "Current"
+                                                } else {
+                                                    "Use this"
+                                                },
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isCurrent || isSelecting) {
+                                                    TextSecondary
+                                                } else {
+                                                    AccentRed
+                                                },
+                                                modifier = Modifier
+                                                    .clickable(
+                                                        enabled = !isCurrent && !isSelecting,
+                                                        role = Role.Button
+                                                    ) {
+                                                        selectingId = item.id
+                                                        error = null
+                                                        scope.launch {
+                                                            val result =
+                                                                YouTubeLiveManager.useExistingBroadcast(
+                                                                    context, item
+                                                                )
+                                                            selectingId = null
+                                                            result.onSuccess { onSaved(it) }
+                                                            result.onFailure {
+                                                                error = it.message
+                                                                    ?: "Could not use this livestream."
+                                                            }
                                                         }
                                                     }
-                                                },
-                                                enabled = !isCurrent && !isSelecting,
-                                                contentPadding = PaddingValues(0.dp)
-                                            ) {
+                                                    .padding(vertical = 10.dp)
+                                            )
+                                            Text(
+                                                text = "Change",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TextPrimary,
+                                                modifier = Modifier
+                                                    .clickable(
+                                                        enabled = item.id != null,
+                                                        role = Role.Button
+                                                    ) {
+                                                        editingBroadcast = item
+                                                        selectedTab = 1
+                                                        error = null
+                                                    }
+                                                    .padding(vertical = 10.dp)
+                                            )
+                                            if (item.id != null) {
                                                 Text(
-                                                    text = if (isSelecting) {
-                                                        "Loading…"
-                                                    } else if (isCurrent) {
-                                                        "Current"
+                                                    text = if (deletingId == item.id) {
+                                                        "Deleting…"
                                                     } else {
-                                                        "Use this"
+                                                        "Delete"
                                                     },
                                                     fontSize = 13.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (isCurrent || isSelecting) {
+                                                    color = if (deletingId == item.id) {
                                                         TextSecondary
                                                     } else {
-                                                        AccentRed
-                                                    }
+                                                        LiveRed
+                                                    },
+                                                    modifier = Modifier
+                                                        .clickable(
+                                                            enabled = deletingId != item.id,
+                                                            role = Role.Button
+                                                        ) { broadcastToDelete = item }
+                                                        .padding(vertical = 10.dp)
                                                 )
-                                            }
-                                            TextButton(
-                                                onClick = {
-                                                    editingBroadcast = item
-                                                    selectedTab = 1
-                                                    error = null
-                                                },
-                                                enabled = item.id != null,
-                                                contentPadding = PaddingValues(0.dp)
-                                            ) {
-                                                Text(
-                                                    text = "Change",
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = TextPrimary
-                                                )
-                                            }
-                                            if (item.id != null) {
-                                                TextButton(
-                                                    onClick = { broadcastToDelete = item },
-                                                    enabled = deletingId != item.id,
-                                                    contentPadding = PaddingValues(0.dp)
-                                                ) {
-                                                    Text(
-                                                        text = if (deletingId == item.id) {
-                                                            "Deleting…"
-                                                        } else {
-                                                            "Delete"
-                                                        },
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = TextSecondary
-                                                    )
-                                                }
                                             }
                                         }
                                     }
