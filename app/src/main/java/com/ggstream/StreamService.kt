@@ -674,12 +674,15 @@ class StreamService : Service() {
             }
             // Show the status bar (time, notifications) in the capture
             // too. A VirtualDisplay leaves system decorations out by
-            // default; SHOULD_SHOW_SYSTEM_DECORATIONS (Android 14+)
-            // opts back in. The navigation bar is part of the mirrored
-            // content and already shows without it.
+            // default. The flag for opting back in,
+            // VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS, is a
+            // hidden API (not in the public SDK), so use its value
+            // directly: 1 << 9 (512), confirmed against AOSP
+            // DisplayManager. The navigation bar is part of the mirrored
+            // content and already shows without it. Android 14+ only.
             var displayFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                displayFlags = displayFlags or DisplayManager.VIRTUAL_DISPLAY_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS
+                displayFlags = displayFlags or (1 shl 9)
             }
             virtualDisplay = try {
                 projection.createVirtualDisplay(
