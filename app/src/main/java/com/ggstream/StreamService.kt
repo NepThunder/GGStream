@@ -551,34 +551,35 @@ class StreamService : Service() {
                     val relMs = ((ptsUs - videoPtsBaseUs) / 1000 - recordingPausedTotalMs).coerceAtLeast(0)
                     // Paused: drop the frame — it is never written, and
                     // the relMs offset above keeps the timeline seamless.
-                    if (recording && recordingPaused) return@onOutput
-                    if (recording) {
-                        lastVideoRelMs = relMs
-                        lastVideoFrameAtMs = SystemClock.elapsedRealtime()
-                    }
-                    if (recording && ENABLE_ADAPTIVE_RECORDING) {
-                        val nowMs = SystemClock.elapsedRealtime()
-                        if (!isKeyframe) lastNonKeyframeAtMs = nowMs
-                        if (adaptiveState == AdaptiveState.SUSPENDED &&
-                            nowMs - adaptiveSuspendedAtMs > ADAPTIVE_SUSPEND_GRACE_MS) {
-                            Log.w("StreamService", "adaptive: frame arrived while suspended — encoder ignores suspend, disabling adaptive capture")
-                            adaptiveSuspendVerified = false
-                            if (!restoreNormalCapture()) {
-                                mainHandler.post {
-                                    failRecording("Screen capture could not be restored after the encoder ignored suspend — recording stopped.")
+                    if (!recording || !recordingPaused) {
+                        if (recording) {
+                            lastVideoRelMs = relMs
+                            lastVideoFrameAtMs = SystemClock.elapsedRealtime()
+                        }
+                        if (recording && ENABLE_ADAPTIVE_RECORDING) {
+                            val nowMs = SystemClock.elapsedRealtime()
+                            if (!isKeyframe) lastNonKeyframeAtMs = nowMs
+                            if (adaptiveState == AdaptiveState.SUSPENDED &&
+                                nowMs - adaptiveSuspendedAtMs > ADAPTIVE_SUSPEND_GRACE_MS) {
+                                Log.w("StreamService", "adaptive: frame arrived while suspended — encoder ignores suspend, disabling adaptive capture")
+                                adaptiveSuspendVerified = false
+                                if (!restoreNormalCapture()) {
+                                    mainHandler.post {
+                                        failRecording("Screen capture could not be restored after the encoder ignored suspend — recording stopped.")
+                                    }
                                 }
                             }
                         }
+                        val n = videoFramesPushed.incrementAndGet()
+                        if (n == 1L || n % 300L == 0L || isKeyframe) {
+                            Log.i("StreamService", "video frame #$n rawPtsUs=$ptsUs baseUs=$videoPtsBaseUs relMs=$relMs bytes=${data.size} keyframe=$isKeyframe")
+                        }
+                        watchBlank(data.size, isKeyframe)
+                        pushEncodedVideoPacket(
+                            StreamTarget.YOU_TUBE, data,
+                            relMs.toUInt(), 0, isKeyframe
+                        )
                     }
-                    val n = videoFramesPushed.incrementAndGet()
-                    if (n == 1L || n % 300L == 0L || isKeyframe) {
-                        Log.i("StreamService", "video frame #$n rawPtsUs=$ptsUs baseUs=$videoPtsBaseUs relMs=$relMs bytes=${data.size} keyframe=$isKeyframe")
-                    }
-                    watchBlank(data.size, isKeyframe)
-                    pushEncodedVideoPacket(
-                        StreamTarget.YOU_TUBE, data,
-                        relMs.toUInt(), 0, isKeyframe
-                    )
                 } catch (e: Exception) {
                     Log.e("StreamService", "push video packet failed", e)
                 }
@@ -623,12 +624,13 @@ class StreamService : Service() {
                     val relMs = ((ptsUs - audioPtsBaseUs) / 1000 - recordingPausedTotalMs).coerceAtLeast(0)
                     // Paused: drop the frame — same as video, the relMs
                     // offset keeps the audio timeline seamless.
-                    if (recording && recordingPaused) return@onOutput
-                    val n = audioFramesPushed.incrementAndGet()
-                    if (n == 1L || n % 1000L == 0L) {
-                        Log.i("StreamService", "audio frame #$n rawPtsUs=$ptsUs baseUs=$audioPtsBaseUs relMs=$relMs bytes=${data.size}")
+                    if (!recording || !recordingPaused) {
+                        val n = audioFramesPushed.incrementAndGet()
+                        if (n == 1L || n % 1000L == 0L) {
+                            Log.i("StreamService", "audio frame #$n rawPtsUs=$ptsUs baseUs=$audioPtsBaseUs relMs=$relMs bytes=${data.size}")
+                        }
+                        pushEncodedAudioPacket(data, relMs.toUInt())
                     }
-                    pushEncodedAudioPacket(data, relMs.toUInt())
                 } catch (e: Exception) {
                     Log.e("StreamService", "push audio packet failed", e)
                 }
