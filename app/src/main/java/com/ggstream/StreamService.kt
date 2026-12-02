@@ -1450,6 +1450,17 @@ class StreamService : Service() {
         recordingPausedTotalMs += SystemClock.elapsedRealtime() - recordingPauseStartedAtMs
         recordingPauseStartedAtMs = 0
         recordingPaused = false
+        // If the encoder was adaptively suspended when the user paused,
+        // it is still suspended now — reattach the display and resume
+        // it, or no video frames arrive after the resume and the
+        // recording goes black. restoreNormalCapture is a no-op when
+        // the capture is already active, and it requests a sync frame
+        // itself; the extra request below is harmless. Camera has no
+        // VirtualDisplay and is never adaptively suspended, so it
+        // needs no restore.
+        if (source == SOURCE_SCREEN && !restoreNormalCapture()) {
+            Log.w("StreamService", "resume: restoreNormalCapture failed — video may stay black")
+        }
         youtubeEncoder?.requestSyncFrame()
         updateState { it.copy(isRecordingPaused = false) }
         updateNotification("Recording — tap Stop to finish")
