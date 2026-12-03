@@ -14,6 +14,16 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
+        // Universal APK: package both 32-bit (armeabi-v7a) and 64-bit
+        // (arm64-v8a) native libs, so one APK installs on either. The
+        // APK is bigger, but Android loads only the libs matching the
+        // device's ABI. Only these two ABIs — no x86/mips, which the
+        // Rust core is not built for (a device on those ABIs would
+        // crash loading the Rust library if they were included).
+        ndk {
+            abiFilters.add("armeabi-v7a")
+            abiFilters.add("arm64-v8a")
+        }
     }
 
     signingConfigs {
