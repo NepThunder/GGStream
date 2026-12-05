@@ -263,13 +263,6 @@ fun CreateLivestreamScreen(
                                                         viewModel.useBroadcast(item)
                                                     }
                                                     .padding(vertical = 10.dp)
-                                                    // Fixed width so Change and Delete start
-                                                    // at the same x in every row: this text
-                                                    // is "Use this", "Current" or "Loading…"
-                                                    // and the widths differ. Sized with the
-                                                    // Change width below so the gaps between
-                                                    // the three texts stay even, and kept
-                                                    // tight so the gaps don't get wide.
                                                     .width(50.dp)
                                             )
                                             Text(
@@ -285,10 +278,6 @@ fun CreateLivestreamScreen(
                                                         viewModel.selectForChange(item)
                                                     }
                                                     .padding(vertical = 10.dp)
-                                                    // Fixed width, matched to the first
-                                                    // action, so Delete starts at the same
-                                                    // x in every row and the gaps between
-                                                    // the three texts stay even and tight.
                                                     .width(54.dp)
                                             )
                                             if (item.id != null) {
@@ -420,8 +409,6 @@ fun CreateLivestreamScreen(
                     color = TextSecondary
                 )
                 Spacer(Modifier.height(6.dp))
-                // In change mode the stream's current thumbnail is shown
-                // until a new one is picked.
                 val currentThumbUrl = if (ui.thumbnailUri == null) {
                     ui.editingBroadcast?.snippet?.thumbnails?.let {
                         it.medium?.url ?: it.high?.url ?: it.default?.url
@@ -471,11 +458,6 @@ fun CreateLivestreamScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                // Clears the picked thumbnail. In change mode the stream's
-                // current thumbnail shows again; in create mode nothing is
-                // uploaded and YouTube picks a frame. (YouTube's API has no
-                // way to delete a thumbnail already on YouTube — that can
-                // only be done in YouTube Studio.)
                 if (ui.thumbnailUri != null) {
                     TextButton(
                         onClick = { viewModel.setThumbnailUri(null) },
