@@ -48,7 +48,6 @@ object YouTubeLiveManager {
         val tail = if (hostEnd == -1) "" else rest.substring(hostEnd)
         if (!host.endsWith(".rtmp.youtube.com")) return trimmed
         val secureHost = host.replace(".rtmp.youtube.com", ".rtmps.youtube.com")
-        // Drop an explicit :1935 port; RTMPS defaults to 443.
         val secureTail = if (tail.startsWith(":1935")) tail.removePrefix(":1935") else tail
         return "rtmps://$secureHost$secureTail"
     }
