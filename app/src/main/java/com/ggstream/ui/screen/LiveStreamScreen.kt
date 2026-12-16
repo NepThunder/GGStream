@@ -192,8 +192,14 @@ fun LiveStreamScreen(
         }
     }
     }
+    // The icon stays in its header spot until the drawer edge
+    // reaches it, then rides inside the edge. Morphing starts
+    // only once it is inside, so it never floats over the scrim
+    // half-turned into a cross.
+    val iconOffsetX = maxOf(14f, 320f * menuFraction - 54f)
+    val morphFraction = ((menuFraction - 0.53f) / 0.47f).coerceIn(0f, 1f)
     AnimatedMenuIcon(
-        fraction = menuFraction,
+        fraction = morphFraction,
         onClick = {
             scope.launch {
                 if (drawerState.isOpen) drawerState.close()
@@ -203,7 +209,7 @@ fun LiveStreamScreen(
         modifier = Modifier
             .statusBarsPadding()
             .padding(top = 20.dp)
-            .offset(x = (14 + 252 * menuFraction).dp)
+            .offset(x = iconOffsetX.dp)
     )
     }
 }
