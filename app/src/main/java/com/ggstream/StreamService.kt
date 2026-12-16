@@ -102,6 +102,7 @@ class StreamService : Service() {
         const val ACTION_PAUSE_RECORDING = "com.ggstream.ACTION_PAUSE_RECORDING"
         const val ACTION_RESUME_RECORDING = "com.ggstream.ACTION_RESUME_RECORDING"
         const val ACTION_SHOW_CHAT = "com.ggstream.ACTION_SHOW_CHAT"
+        const val ACTION_HIDE_CHAT = "com.ggstream.ACTION_HIDE_CHAT"
         const val ACTION_SET_CHAT_ENABLED = "com.ggstream.ACTION_SET_CHAT_ENABLED"
         const val EXTRA_CHAT_ENABLED = "chat_enabled"
         const val EXTRA_YOUTUBE_URL = "youtube_url"
@@ -263,6 +264,8 @@ class StreamService : Service() {
     private val adaptiveLock = Any()
     private var chatOverlay: ChatOverlay? = null
     private var chatAvailable = false
+    private var chatVisible = false
+    private var notificationText = ""
     private val mainHandler = Handler(Looper.getMainLooper())
     private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -320,6 +323,10 @@ class StreamService : Service() {
             }
             ACTION_SHOW_CHAT -> {
                 showChatOverlay()
+                return START_STICKY
+            }
+            ACTION_HIDE_CHAT -> {
+                hideChatOverlay()
                 return START_STICKY
             }
             ACTION_SET_CHAT_ENABLED -> {
@@ -1403,24 +1410,38 @@ class StreamService : Service() {
 
     private fun showChatOverlay() {
         if (!chatAvailable) return
+        chatVisible = true
         Handler(Looper.getMainLooper()).post {
             try {
                 val existing = chatOverlay
                 if (existing != null) {
                     if (!existing.isShowing) existing.show()
-                    return@post
+                } else {
+                    val overlay = ChatOverlay(this)
+                    chatOverlay = overlay
+                    overlay.show()
                 }
-                val overlay = ChatOverlay(this)
-                chatOverlay = overlay
-                overlay.show()
             } catch (e: Exception) {
                 Log.e("StreamService", "chat overlay failed", e)
             }
         }
+        if (running.get()) updateNotification(notificationText)
+    }
+
+    private fun hideChatOverlay() {
+        chatVisible = false
+        Handler(Looper.getMainLooper()).post {
+            try {
+                chatOverlay?.hideUi()
+            } catch (_: Exception) {
+            }
+        }
+        if (running.get()) updateNotification(notificationText)
     }
 
     private fun stopChat() {
         chatAvailable = false
+        chatVisible = false
         ChatManager.stop()
         if (running.get()) updateNotification("Live")
         Handler(Looper.getMainLooper()).post {
@@ -1642,17 +1663,24 @@ class StreamService : Service() {
             }
         }
         if (chatAvailable) {
-            val chatIntent = Intent(this, StreamService::class.java).apply { action = ACTION_SHOW_CHAT }
+            val chatIntent = Intent(this, StreamService::class.java).apply {
+                action = if (chatVisible) ACTION_HIDE_CHAT else ACTION_SHOW_CHAT
+            }
             val chatPending = PendingIntent.getService(
-                this, 1, chatIntent,
+                this, if (chatVisible) 4 else 1, chatIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(android.R.drawable.ic_dialog_email, "Show chat", chatPending)
+            builder.addAction(
+                android.R.drawable.ic_dialog_email,
+                if (chatVisible) "Hide chat" else "Show chat",
+                chatPending
+            )
         }
         return builder.build()
     }
 
     private fun updateNotification(text: String) {
+        notificationText = text
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(NOTIFICATION_ID, buildNotification(text))
     }
