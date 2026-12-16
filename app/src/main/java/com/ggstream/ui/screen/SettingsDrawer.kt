@@ -132,9 +132,9 @@ private fun ChatOpacityPreview(opacityPercent: Int) {
                     color = Color(0xFFE5E5E5)
                 )
             }
-            PreviewLine("RohanPlays", Color(0xFFC084FC), "that lord steal was clean")
-            PreviewLine("NepThunder", Color(0xFFFF6B61), "one more win for mythic")
-            PreviewLine("Sita", Color(0xFF4ADE80), "gg wp, next match ranked?")
+            PreviewLine("John", Color(0xFFC084FC), "that lord steal was clean")
+            PreviewLine("Tom", Color(0xFFFF6B61), "one more win for mythic")
+            PreviewLine("Sia", Color(0xFF4ADE80), "gg wp, next match ranked?")
         }
     }
 }
