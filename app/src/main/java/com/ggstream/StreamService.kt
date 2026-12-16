@@ -804,10 +804,7 @@ class StreamService : Service() {
             startAudioCapture()
             running.set(true)
             updateState { it.copy(isStreaming = true, error = null, source = source) }
-            updateNotification(
-                if (source == SOURCE_SCREEN) "Live: streaming your screen to YouTube"
-                else "Live: streaming to YouTube"
-            )
+            updateNotification("Live")
             startChatIfEnabled()
 
             statsJob = scope.launch {
