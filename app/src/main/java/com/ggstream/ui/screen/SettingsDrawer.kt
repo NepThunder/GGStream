@@ -14,7 +14,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +33,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ggstream.AccentRed
+import com.ggstream.FieldBg
 import com.ggstream.TextPrimary
 import com.ggstream.TextSecondary
 
@@ -119,13 +124,29 @@ fun SettingsDrawer(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Records stream stats, bitrate changes and crashes to " +
-                "Android/data/com.ggstream/files/diagnostics. " +
-                "Share those files when something goes wrong so the " +
+            text = "Records stream stats, bitrate changes and crashes. " +
+                "If something goes wrong, share the logs so the " +
                 "problem can be found.",
             fontSize = 13.sp,
             color = TextSecondary
         )
+        Spacer(Modifier.height(12.dp))
+        val context = androidx.compose.ui.platform.LocalContext.current
+        Button(
+            onClick = { shareDiagnostics(context) },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = FieldBg,
+                contentColor = TextPrimary
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                "Share diagnostic logs",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 
@@ -184,5 +205,32 @@ private fun PreviewLine(name: String, nameColor: Color, message: String) {
         },
         fontSize = 13.sp,
         color = Color.White
+    )
+}
+
+private fun shareDiagnostics(context: android.content.Context) {
+    val dir = com.ggstream.Diagnostics.reportDir() ?: return
+    val files = listOf("events.log", "latest.txt")
+        .map { java.io.File(dir, it) }
+        .filter { it.exists() && it.length() > 0 }
+    if (files.isEmpty()) {
+        android.widget.Toast.makeText(
+            context, "No diagnostic logs yet", android.widget.Toast.LENGTH_SHORT
+        ).show()
+        return
+    }
+    val uris = ArrayList(files.map {
+        androidx.core.content.FileProvider.getUriForFile(
+            context, "${context.packageName}.fileprovider", it
+        )
+    })
+    val intent = android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).apply {
+        type = "text/plain"
+        putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
+        putExtra(android.content.Intent.EXTRA_SUBJECT, "GGStream diagnostic logs")
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(
+        android.content.Intent.createChooser(intent, "Share diagnostic logs")
     )
 }
