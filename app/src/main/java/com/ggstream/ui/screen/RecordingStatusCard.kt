@@ -47,7 +47,7 @@ fun RecordingStatusCard(
                     "Saving to ${saveLocationDisplayName(liveUi.recSaveLocation)}" +
                         (serviceState.recordingFileName?.let { " · $it" } ?: "")
                 } else {
-                    "Saves a video to ${saveLocationDisplayName(liveUi.recSaveLocation)} — no need to go live."
+                    "Saves a video to ${saveLocationDisplayName(liveUi.recSaveLocation)}. No need to go live."
                 },
                 fontSize = 13.sp,
                 color = TextSecondary

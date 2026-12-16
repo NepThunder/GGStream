@@ -377,7 +377,7 @@ fun LiveChatCard(
     Column {
         if (!overlayGranted) {
             Text(
-                text = "Live Chat",
+                text = "Live chat",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = TextPrimary
@@ -403,7 +403,7 @@ fun LiveChatCard(
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "Live Chat",
+                    text = "Live chat",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = TextPrimary,

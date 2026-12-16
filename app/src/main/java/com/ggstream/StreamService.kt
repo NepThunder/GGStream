@@ -386,7 +386,7 @@ class StreamService : Service() {
                         it.copy(
                             isStreaming = false,
                             isRecording = false,
-                            error = "Not enough free storage to record — free at least 500 MB and try again."
+                            error = "Not enough free storage to record. Free at least 500 MB and try again."
                         )
                     }
                     stopSelf()
@@ -421,7 +421,7 @@ class StreamService : Service() {
                         val manager =
                             getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                         val projection = manager.getMediaProjection(resultCode, resultData!!)
-                            ?: throw IllegalStateException("MediaProjection is null — screen capture consent was denied or the token is invalid")
+                            ?: throw IllegalStateException("Screen capture permission was denied.")
                         mediaProjection = projection
                         projection.registerCallback(object : MediaProjection.Callback() {
                             override fun onStop() {
@@ -572,7 +572,7 @@ class StreamService : Service() {
                                 adaptiveSuspendVerified = false
                                 if (!restoreNormalCapture()) {
                                     mainHandler.post {
-                                        failRecording("Screen capture could not be restored after the encoder ignored suspend — recording stopped.")
+                                        failRecording("Screen capture could not be restored, so the recording stopped.")
                                     }
                                 }
                             }
@@ -782,8 +782,8 @@ class StreamService : Service() {
             running.set(true)
             updateState { it.copy(isStreaming = true, error = null, source = source) }
             updateNotification(
-                if (source == SOURCE_SCREEN) "Live — streaming your screen to YouTube"
-                else "Live — streaming to YouTube"
+                if (source == SOURCE_SCREEN) "Live: streaming your screen to YouTube"
+                else "Live: streaming to YouTube"
             )
             startChatIfEnabled()
 
@@ -1009,7 +1009,7 @@ class StreamService : Service() {
                     recordingSaved = null
                 )
             }
-            updateNotification("Recording — tap Stop to finish")
+            updateNotification("Recording. Tap Stop to finish.")
 
             recordingStatsJob = scope.launch {
                 while (isActive && running.get()) {
@@ -1115,7 +1115,7 @@ class StreamService : Service() {
         } catch (e: Exception) {
             Log.e("StreamService", "adaptive: suspend failed", e)
             if (suspended && !encoder.resumeEncoding()) {
-                failRecording("Video encoder could not be resumed after a failed suspend — recording stopped.")
+                failRecording("The video encoder could not restart, so the recording stopped.")
                 return
             }
             synchronized(adaptiveLock) {
@@ -1144,11 +1144,11 @@ class StreamService : Service() {
             vd.setSurface(encoder.surface)
         } catch (e: Exception) {
             Log.e("StreamService", "adaptive: probe reattach failed, stopping recording", e)
-            failRecording("Screen capture surface could not be reattached during a probe — recording stopped.")
+            failRecording("Screen capture was lost, so the recording stopped.")
             return
         }
         if (!encoder.resumeEncoding()) {
-            failRecording("Video encoder could not be resumed during a probe — recording stopped.")
+            failRecording("The video encoder could not restart, so the recording stopped.")
             return
         }
         encoder.requestSyncFrame()
@@ -1229,7 +1229,7 @@ class StreamService : Service() {
                     Log.e("StreamService", "finalize recording failed", e)
                 }
             }
-            val partial = if (stats.error.isNotEmpty()) " (partial — ${stats.error})" else ""
+            val partial = if (stats.error.isNotEmpty()) " (partial: ${stats.error})" else ""
             updateState {
                 it.copy(
                     isRecording = false,
@@ -1244,7 +1244,7 @@ class StreamService : Service() {
             updateState {
                 it.copy(
                     isRecording = false,
-                    recordingSaved = "Recording too short — nothing was saved."
+                    recordingSaved = "Recording too short, so nothing was saved."
                 )
             }
         }
@@ -1484,13 +1484,13 @@ class StreamService : Service() {
         }
         youtubeEncoder?.requestSyncFrame()
         updateState { it.copy(isRecordingPaused = false) }
-        updateNotification("Recording — tap Stop to finish")
+        updateNotification("Recording. Tap Stop to finish.")
     }
 
     private fun pausedNotificationText(): String {
         val frozenMs = (recordingPauseStartedAtMs - recordingStartedAtMs - recordingPausedTotalMs)
             .coerceAtLeast(0)
-        return "Paused at ${formatRecDuration(frozenMs)} — tap Resume to continue"
+        return "Paused at ${formatRecDuration(frozenMs)}. Tap Resume to continue."
     }
 
     private fun formatRecDuration(durationMs: Long): String {

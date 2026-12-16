@@ -56,7 +56,7 @@ fun LiveStatusCard(
                     "Saving to Movies/LiveStream · $qualityLabel" +
                         (serviceState.recordingFileName?.let { " · $it" } ?: "")
                 } else if (liveUi.source == StreamService.SOURCE_SCREEN) {
-                    "Your screen will be captured — start your game after going live."
+                    "Your screen will be captured. Start your game after going live."
                 } else {
                     "Camera + mic will stream to your YouTube channel."
                 },

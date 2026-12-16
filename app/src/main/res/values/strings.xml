@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">GGStream</string>
     <string name="stream_channel_id">live_stream</string>
-    <string name="stream_channel_name">Live Stream</string>
+    <string name="stream_channel_name">Live stream</string>
 </resources>

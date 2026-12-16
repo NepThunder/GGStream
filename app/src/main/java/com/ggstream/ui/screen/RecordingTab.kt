@@ -89,7 +89,7 @@ private fun BatteryBanner(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Android may stop a long recording to save battery. Open the app info screen, tap Battery, and set it to Unrestricted so a recording is never lost.",
+                text = "Android may stop a long recording to save battery. Open the app info screen, tap Battery, and set it to Unrestricted so recordings are not cut short.",
                 fontSize = 13.sp,
                 color = TextSecondary
             )

@@ -268,7 +268,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 // S12: clear the handled mark so a retry can reuse the code.
                 youTube.clearLastHandledCode()
-                _uiState.update { it.copy(chatError = "YouTube sign-in failed — please try again.") }
+                _uiState.update { it.copy(chatError = "YouTube sign-in failed. Please try again.") }
             }
             refreshChatState()
         }
@@ -343,7 +343,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val broadcast = _uiState.value.savedBroadcast ?: youTube.getSavedBroadcast()
         if (broadcast == null) {
-            _uiState.update { it.copy(goLiveError = "Set up your livestream first — add a title, description and thumbnail.") }
+            _uiState.update { it.copy(goLiveError = "Set up your livestream first: add a title, description and thumbnail.") }
             return
         }
         _uiState.update { it.copy(goLiveError = null, goLiveStarting = true, savedBroadcast = broadcast) }

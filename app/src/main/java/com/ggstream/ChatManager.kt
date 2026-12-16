@@ -109,7 +109,7 @@ object ChatManager {
         }
         return when (reason) {
             "insufficientPermissions" ->
-                "The YouTube permission wasn't granted. Disconnect and reconnect, and allow the YouTube permission."
+                "YouTube access wasn't granted. Disconnect, reconnect, and allow access when asked."
             "accessNotConfigured" ->
                 "YouTube Data API isn't enabled on this Google Cloud project. Enable it in Google Cloud Console, then reconnect."
             "quotaExceeded" -> "YouTube API quota is used up for today."
@@ -156,7 +156,7 @@ object ChatManager {
                         val id = live?.snippet?.liveChatId
                         if (id.isNullOrBlank()) {
                             Log.d("ChatManager", "no live broadcast found yet, retrying in 15s")
-                            _status.value = "No live broadcast found — chat appears when YouTube sees the stream."
+                            _status.value = "No live broadcast found yet. Chat appears when YouTube sees the stream."
                             delay(15000)
                             continue
                         }

@@ -70,7 +70,7 @@ fun ConnectSection(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Sign in once — the app creates the livestream and handles the stream key.",
+                            text = "Sign in once and the app creates the livestream and handles the stream key.",
                             fontSize = 13.sp,
                             color = TextSecondary
                         )
@@ -89,7 +89,7 @@ fun ConnectSection(
                     Spacer(Modifier.height(4.dp))
                     if (!mainUi.ytSignedIn) {
                         Text(
-                            text = "Connect YouTube below to create a livestream. Going live then needs no stream key.",
+                            text = "Connect YouTube below to create a livestream. After that, going live needs no stream key.",
                             fontSize = 13.sp,
                             color = TextSecondary
                         )
@@ -123,7 +123,7 @@ fun ConnectSection(
                         }
                     } else {
                         Text(
-                            text = "No livestream selected. Select a scheduled stream or create a new one — Go live needs a livestream.",
+                            text = "No livestream selected yet. Pick a scheduled stream or create a new one to go live.",
                             fontSize = 13.sp,
                             color = TextSecondary
                         )
@@ -202,7 +202,7 @@ fun ConnectSection(
                         value = liveUi.youtubeKey,
                         onValueChange = { liveViewModel.setYoutubeKey(it) },
                         label = "Stream key",
-                        placeholder = "Your Stream Key",
+                        placeholder = "Your stream key",
                         secret = true
                     )
                     Spacer(Modifier.height(6.dp))

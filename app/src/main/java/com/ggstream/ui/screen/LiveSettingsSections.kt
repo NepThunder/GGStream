@@ -74,7 +74,7 @@ fun BitrateSection(
         if (liveUi.quality == StreamService.QUALITY_1080P30 && liveUi.enteredBitrateKbps in 1..5999) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "1080p needs at least 6 Mbps — YouTube recommends 14 Mbps.",
+                text = "1080p needs at least 6 Mbps. YouTube recommends 14 Mbps.",
                 fontSize = 12.sp,
                 color = LiveRed
             )

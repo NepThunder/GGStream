@@ -84,9 +84,9 @@ fun SettingsDrawer(
             )
         )
         Text(
-            text = "Lower is more see-through over your game. " +
-                "Applies to the chat panel and the minimized bubble, " +
-                "and takes effect right away, even while live.",
+            text = "Lower means more see-through over your game. " +
+                "It applies to the chat panel and the minimized bubble, " +
+                "right away, even while live.",
             fontSize = 13.sp,
             color = TextSecondary
         )
