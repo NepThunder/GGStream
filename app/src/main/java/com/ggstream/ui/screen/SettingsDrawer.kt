@@ -1,6 +1,9 @@
 package com.ggstream.ui.screen
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +23,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -54,11 +61,11 @@ fun SettingsDrawer(
             color = TextPrimary
         )
         Spacer(Modifier.height(24.dp))
-        Text(
-            text = "CHAT",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = TextSecondary
+        SectionHeading(
+            title = "CHAT",
+            help = "How see-through the chat background is while you " +
+                "stream. Lower means more of your game shows through. " +
+                "It applies live to the chat panel and the minimized bubble."
         )
         Spacer(Modifier.height(14.dp))
         Row(
@@ -88,21 +95,14 @@ fun SettingsDrawer(
                 inactiveTrackColor = TextSecondary.copy(alpha = 0.3f)
             )
         )
-        Text(
-            text = "Lower means more see-through over your game. " +
-                "It applies to the chat panel and the minimized bubble, " +
-                "right away, even while live.",
-            fontSize = 13.sp,
-            color = TextSecondary
-        )
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
         ChatOpacityPreview(chatOpacity)
         Spacer(Modifier.height(28.dp))
-        Text(
-            text = "DIAGNOSTICS",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = TextSecondary
+        SectionHeading(
+            title = "DIAGNOSTICS",
+            help = "Records stream stats, bitrate changes and crashes. " +
+                "If something goes wrong, share the logs so the " +
+                "problem can be found."
         )
         Spacer(Modifier.height(14.dp))
         Row(
@@ -120,14 +120,6 @@ fun SettingsDrawer(
                 onCheckedChange = onDiagnosticsChange
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Records stream stats, bitrate changes and crashes. " +
-                "If something goes wrong, share the logs so the " +
-                "problem can be found.",
-            fontSize = 13.sp,
-            color = TextSecondary
-        )
         Spacer(Modifier.height(12.dp))
         val context = androidx.compose.ui.platform.LocalContext.current
         Button(
@@ -231,4 +223,58 @@ private fun shareDiagnostics(context: android.content.Context) {
     context.startActivity(
         android.content.Intent.createChooser(intent, "Share diagnostic logs")
     )
+}
+
+@Composable
+private fun SectionHeading(title: String, help: String) {
+    var showHelp by remember { mutableStateOf(false) }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = title,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextSecondary
+            )
+            Spacer(Modifier.width(7.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(17.dp)
+                    .background(
+                        if (showHelp) AccentRed else Color.Transparent,
+                        CircleShape
+                    )
+                    .border(1.5.dp, AccentRed, CircleShape)
+                    .clickable { showHelp = !showHelp }
+            ) {
+                Text(
+                    text = "?",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (showHelp) Color(0xFF171310) else AccentRed
+                )
+            }
+        }
+        AnimatedVisibility(visible = showHelp) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp)
+                    .fillMaxWidth()
+                    .background(FieldBg, RoundedCornerShape(12.dp))
+                    .border(
+                        1.dp,
+                        AccentRed.copy(alpha = 0.35f),
+                        RoundedCornerShape(12.dp)
+                    )
+                    .padding(horizontal = 13.dp, vertical = 11.dp)
+            ) {
+                Text(
+                    text = help,
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
+            }
+        }
+    }
 }
