@@ -1,6 +1,5 @@
 package com.ggstream.ui.screen
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -228,7 +227,7 @@ private fun shareDiagnostics(context: android.content.Context) {
 @Composable
 private fun SectionHeading(title: String, help: String) {
     var showHelp by remember { mutableStateOf(false) }
-    Column {
+    Box {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = title,
@@ -252,28 +251,44 @@ private fun SectionHeading(title: String, help: String) {
                     text = "?",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (showHelp) Color(0xFF171310) else AccentRed
+                    color = if (showHelp) Color(0xFF171310) else AccentRed,
+                    style = androidx.compose.ui.text.TextStyle(
+                        lineHeight = 11.sp,
+                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(
+                            includeFontPadding = false
+                        )
+                    )
                 )
             }
         }
-        AnimatedVisibility(visible = showHelp) {
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp)
-                    .fillMaxWidth()
-                    .background(FieldBg, RoundedCornerShape(12.dp))
-                    .border(
-                        1.dp,
-                        AccentRed.copy(alpha = 0.35f),
-                        RoundedCornerShape(12.dp)
-                    )
-                    .padding(horizontal = 13.dp, vertical = 11.dp)
-            ) {
-                Text(
-                    text = help,
-                    fontSize = 13.sp,
-                    color = TextSecondary
+        if (showHelp) {
+            androidx.compose.ui.window.Popup(
+                alignment = Alignment.TopStart,
+                offset = androidx.compose.ui.unit.IntOffset(0, 64),
+                onDismissRequest = { showHelp = false },
+                properties = androidx.compose.ui.window.PopupProperties(
+                    focusable = true,
+                    dismissOnClickOutside = true,
+                    dismissOnBackPress = true
                 )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(260.dp)
+                        .background(FieldBg, RoundedCornerShape(12.dp))
+                        .border(
+                            1.dp,
+                            AccentRed.copy(alpha = 0.35f),
+                            RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 13.dp, vertical = 11.dp)
+                ) {
+                    Text(
+                        text = help,
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                }
             }
         }
     }
