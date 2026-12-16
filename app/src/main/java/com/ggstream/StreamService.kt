@@ -48,6 +48,7 @@ import uniffi.stream_core.StreamConfig
 import uniffi.stream_core.StreamException
 import uniffi.stream_core.StreamTarget
 import uniffi.stream_core.VideoCodec
+import uniffi.stream_core.DualStreamStats
 import uniffi.stream_core.consumeKeyframeRequest
 import uniffi.stream_core.getRecordingStats
 import uniffi.stream_core.getStreamStats
@@ -92,7 +93,8 @@ data class LiveStats(
     val youtubeVideoFrames: Long = 0,
     val youtubeDropped: Long = 0,
     val youtubeReconnects: Long = 0,
-    val youtubeLastError: String = ""
+    val youtubeLastError: String = "",
+    val youtubeBitrateKbps: Int = 0
 )
 
 class StreamService : Service() {
@@ -208,6 +210,18 @@ class StreamService : Service() {
     private val scope = CoroutineScope(Dispatchers.IO + scopeJob)
     private val running = AtomicBoolean(false)
     private var youtubeEncoder: VideoEncoder? = null
+
+    // Adaptive stream bitrate. The user's bitrate setting is the
+    // ceiling; the controller lowers the encoder's CBR target when
+    // the send queue backs up (uplink slower than the encoder) and
+    // raises it back slowly when the queue stays near empty.
+    private var adaptCeilingKbps = 0
+    private var adaptCurrentKbps = 0
+    private var adaptLastBytes = 0L
+    private var adaptLastDropped = 0L
+    private var adaptLastTickMs = 0L
+    private var adaptCooldownTicks = 0
+    private var adaptStartedAtMs = 0L
     private var audioEncoder: AudioEncoder? = null
     private var camera: CameraCapture? = null
     private var mediaProjection: MediaProjection? = null
@@ -734,6 +748,70 @@ class StreamService : Service() {
         return true
     }
 
+    // One controller tick per stats poll (2 s). Fast decrease when
+    // the send queue backs up, slow increase when it stays empty.
+    // The mode stays CBR; only the target moves, between a 500 Kbps
+    // floor and the user's setting as ceiling.
+    private fun adaptBitrate(stats: DualStreamStats) {
+        val now = SystemClock.elapsedRealtime()
+        val bytes = stats.youtube.bytesSent.toLong()
+        val dropped = stats.youtube.droppedPackets.toLong()
+        val queue = stats.youtube.queuePackets.toInt()
+        if (adaptLastTickMs == 0L) {
+            adaptLastBytes = bytes
+            adaptLastDropped = dropped
+            adaptLastTickMs = now
+            return
+        }
+        val dtMs = (now - adaptLastTickMs).coerceAtLeast(1)
+        val sendRateKbps = ((bytes - adaptLastBytes) * 8 / dtMs).toInt()
+        val dropsDelta = dropped - adaptLastDropped
+        adaptLastBytes = bytes
+        adaptLastDropped = dropped
+        adaptLastTickMs = now
+        // Let the connection settle and the first keyframes flush
+        // before judging the network.
+        if (now - adaptStartedAtMs < 6000) return
+        if (stats.youtube.state.name != "Live") return
+        val floor = 500
+        when {
+            dropsDelta > 0 || queue > 600 -> {
+                // Queue saturated: the send rate is the uplink.
+                // Aim under it, leaving room for audio.
+                val target = ((sendRateKbps - 200) * 85 / 100)
+                    .coerceIn(floor, adaptCeilingKbps)
+                    .coerceAtMost((adaptCurrentKbps * 80 / 100).coerceAtLeast(floor))
+                applyAdaptedBitrate(target, queue, sendRateKbps)
+                adaptCooldownTicks = 3
+            }
+            queue > 240 -> {
+                val target = (adaptCurrentKbps * 75 / 100).coerceAtLeast(floor)
+                applyAdaptedBitrate(target, queue, sendRateKbps)
+                adaptCooldownTicks = 3
+            }
+            queue < 80 && adaptCurrentKbps < adaptCeilingKbps -> {
+                if (adaptCooldownTicks > 0) {
+                    adaptCooldownTicks--
+                } else {
+                    val step = maxOf(250, adaptCurrentKbps / 8)
+                    val target = minOf(adaptCeilingKbps, adaptCurrentKbps + step)
+                    applyAdaptedBitrate(target, queue, sendRateKbps)
+                }
+            }
+        }
+    }
+
+    private fun applyAdaptedBitrate(targetKbps: Int, queue: Int, sendRateKbps: Int) {
+        if (targetKbps == adaptCurrentKbps) return
+        Log.i(
+            "StreamService",
+            "ADAPT bitrate $adaptCurrentKbps -> $targetKbps Kbps " +
+                "(queue=$queue sendRate=$sendRateKbps ceiling=$adaptCeilingKbps)"
+        )
+        adaptCurrentKbps = targetKbps
+        youtubeEncoder?.setBitrateKbps(targetKbps)
+    }
+
     private fun startStreaming(
         youtubeUrl: String,
         youtubeKey: String,
@@ -744,6 +822,13 @@ class StreamService : Service() {
         val quality = resolveQuality(
             qualityName, bitrateKbps, orientation == STREAM_ORIENT_VERTICAL
         )
+        adaptCeilingKbps = quality.bitrateKbps
+        adaptCurrentKbps = quality.bitrateKbps
+        adaptLastBytes = 0L
+        adaptLastDropped = 0L
+        adaptLastTickMs = 0L
+        adaptCooldownTicks = 0
+        adaptStartedAtMs = SystemClock.elapsedRealtime()
         updateState { it.copy(quality = qualityName, orientation = orientation) }
         // Diagnostics disabled 2026-12-01. Uncomment to re-enable.
         // Diagnostics.currentMode = "streaming"
@@ -813,6 +898,7 @@ class StreamService : Service() {
                     try {
                         val stats = getStreamStats()
                         val ytState = stats.youtube.state.name
+                        adaptBitrate(stats)
                         if (ytState != prevYoutubeState) {
                             Log.i("StreamService", "youtube state ${prevYoutubeState ?: "none"} -> $ytState lastError='${stats.youtube.lastError}'")
                             prevYoutubeState = ytState
@@ -832,14 +918,15 @@ class StreamService : Service() {
                                     youtubeVideoFrames = stats.youtube.videoFramesSent.toLong(),
                                     youtubeDropped = stats.youtube.droppedPackets.toLong(),
                                     youtubeReconnects = stats.youtube.reconnectAttempts.toLong(),
-                                    youtubeLastError = stats.youtube.lastError
+                                    youtubeLastError = stats.youtube.lastError,
+                                    youtubeBitrateKbps = adaptCurrentKbps
                                 )
                             }
                         }
                         val now = SystemClock.elapsedRealtime()
                         if (now - lastDiagAtMs >= 5000) {
                             lastDiagAtMs = now
-                            Log.i("StreamService", "DIAG yt=$ytState bytes=${stats.youtube.bytesSent} vPushed=${videoFramesPushed.get()} vSent=${stats.youtube.videoFramesSent} aPushed=${audioFramesPushed.get()} aSent=${stats.audioFramesSent} dropped=${stats.youtube.droppedPackets} reconnects=${stats.youtube.reconnectAttempts} err='${stats.youtube.lastError}' vBaseUs=$videoPtsBaseUs aBaseUs=$audioPtsBaseUs")
+                            Log.i("StreamService", "DIAG yt=$ytState bytes=${stats.youtube.bytesSent} vPushed=${videoFramesPushed.get()} vSent=${stats.youtube.videoFramesSent} aPushed=${audioFramesPushed.get()} aSent=${stats.audioFramesSent} dropped=${stats.youtube.droppedPackets} queue=${stats.youtube.queuePackets} br=$adaptCurrentKbps reconnects=${stats.youtube.reconnectAttempts} err='${stats.youtube.lastError}' vBaseUs=$videoPtsBaseUs aBaseUs=$audioPtsBaseUs")
                         }
                     } catch (_: Exception) {
                     }

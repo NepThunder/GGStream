@@ -170,6 +170,16 @@ fun LiveStatsSection(liveStatsFlow: StateFlow<LiveStats>) {
                 modifier = Modifier.weight(1f)
             )
         }
+        Spacer(Modifier.height(12.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            StatItem(
+                label = "Bitrate",
+                value = if (stats.youtubeBitrateKbps > 0)
+                    "${stats.youtubeBitrateKbps} Kbps" else "-",
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.weight(2f))
+        }
         if (stats.youtubeLastError.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
             Text(

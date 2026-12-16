@@ -87,6 +87,7 @@ pub video_frames_sent: u64,
 pub dropped_packets: u64,
 pub reconnect_attempts: u32,
 pub target_bitrate_kbps: u32,
+pub queue_packets: u32,
 pub last_error: String,
 }
 #[derive(Clone, Debug)]
@@ -225,9 +226,10 @@ if let Some(avc) = PENDING_AVC_SEQ.lock().unwrap().clone() {
 if let Some(aac) = PENDING_AAC_SEQ.lock().unwrap().clone() {
 *metrics.audio_seq_header.write().unwrap() = Some(aac);
 }
-let ring = Arc::new(DisconnectRingBuffer::new(Arc::clone(
-&metrics.dropped_packets,
-)));
+let ring = Arc::new(DisconnectRingBuffer::new(
+Arc::clone(&metrics.dropped_packets),
+Arc::clone(&metrics.queue_packets),
+));
 let (stop_tx, stop_rx) = mpsc::channel(1);
 let (init_tx, init_rx) = oneshot::channel();
 let cfg = EndpointConfig {
@@ -266,9 +268,10 @@ if let Some(avc) = PENDING_AVC_SEQ.lock().unwrap().clone() {
 if let Some(aac) = PENDING_AAC_SEQ.lock().unwrap().clone() {
 *metrics.audio_seq_header.write().unwrap() = Some(aac);
 }
-let ring = Arc::new(DisconnectRingBuffer::new(Arc::clone(
-&metrics.dropped_packets,
-)));
+let ring = Arc::new(DisconnectRingBuffer::new(
+Arc::clone(&metrics.dropped_packets),
+Arc::clone(&metrics.queue_packets),
+));
 let (stop_tx, stop_rx) = mpsc::channel(1);
 let (init_tx, init_rx) = oneshot::channel();
 let cfg = EndpointConfig {
@@ -637,6 +640,7 @@ video_frames_sent: 0,
 dropped_packets: 0,
 reconnect_attempts: 0,
 target_bitrate_kbps: 0,
+queue_packets: 0,
 last_error: String::new(),
 }
 }

@@ -142,6 +142,16 @@ class VideoEncoder(
         codec.start()
     }
 
+    fun setBitrateKbps(kbps: Int) {
+        val codec = codec ?: return
+        try {
+            val params = Bundle()
+            params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, kbps * 1000)
+            codec.setParameters(params)
+        } catch (_: Exception) {
+        }
+    }
+
     fun requestSyncFrame() {
         val codec = codec ?: return
         try {
