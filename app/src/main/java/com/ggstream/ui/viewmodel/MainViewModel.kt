@@ -39,6 +39,7 @@ data class MainUiState(
     val overlayGranted: Boolean = false,
     val chatEnabled: Boolean = true,
     val chatOpacity: Int = 52,
+    val diagnosticsEnabled: Boolean = true,
     val chatError: String? = null,
     val streamMode: String = StreamService.STREAM_MODE_YOUTUBE,
     val connectMethod: String = StreamService.CONNECT_YOUTUBE,
@@ -107,6 +108,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 connectMethod = settings.savedConnectMethod(),
                 audioSource = settings.savedAudioSource(),
                 chatOpacity = settings.savedChatOpacity(),
+                diagnosticsEnabled = settings.savedDiagnosticsEnabled(),
                 savedBroadcast = youTube.getSavedBroadcast()
             )
         }
@@ -294,6 +296,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(chatEnabled = enabled) }
         settings.saveChatEnabled(enabled)
         stream.setChatEnabled(enabled)
+    }
+
+    fun setDiagnosticsEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(diagnosticsEnabled = enabled) }
+        com.ggstream.Diagnostics.setEnabled(getApplication(), enabled)
     }
 
     fun setChatOpacity(percent: Int) {

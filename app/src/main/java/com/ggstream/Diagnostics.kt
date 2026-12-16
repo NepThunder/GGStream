@@ -42,6 +42,18 @@ object Diagnostics {
     @Volatile var currentMode: String = "idle"
     @Volatile var currentDetail: String = ""
 
+    // User toggle in Settings. When off, nothing is written:
+    // no event log, no crash or ANR reports.
+    @Volatile var enabled: Boolean = true
+        private set
+
+    fun setEnabled(context: Context, value: Boolean) {
+        enabled = value
+        SecurePrefs.prefs(context).edit()
+            .putBoolean("diagnostics_enabled", value).apply()
+        if (value) logEvent("diagnostics enabled")
+    }
+
     private var appContext: Context? = null
     private var defaultHandler: Thread.UncaughtExceptionHandler? = null
     private val started = AtomicBoolean(false)
@@ -53,11 +65,15 @@ object Diagnostics {
     fun init(context: Context) {
         if (!started.compareAndSet(false, true)) return
         appContext = context.applicationContext
+        enabled = SecurePrefs.prefs(context)
+            .getBoolean("diagnostics_enabled", true)
         defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            try {
-                writeReport("crash", thread, throwable)
-            } catch (_: Exception) {
+            if (enabled) {
+                try {
+                    writeReport("crash", thread, throwable)
+                } catch (_: Exception) {
+                }
             }
             defaultHandler?.uncaughtException(thread, throwable)
         }
@@ -69,6 +85,7 @@ object Diagnostics {
     }
 
     fun logEvent(event: String) {
+        if (!enabled) return
         try {
             val dir = reportDir() ?: return
             val log = File(dir, "events.log")
@@ -100,6 +117,10 @@ object Diagnostics {
             }
             val now = System.currentTimeMillis()
             mainHandler.post { lastTickMs = System.currentTimeMillis() }
+            if (!enabled) {
+                anrReported = false
+                continue
+            }
             if (now - lastTickMs > ANR_THRESHOLD_MS) {
                 if (!anrReported) {
                     anrReported = true

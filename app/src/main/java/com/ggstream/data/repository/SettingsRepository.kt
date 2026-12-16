@@ -28,6 +28,9 @@ class SettingsRepository(context: Context) {
 
     fun savedChatEnabled(): Boolean = prefs.getBoolean("chat_overlay_enabled", true)
 
+    fun savedDiagnosticsEnabled(): Boolean =
+        prefs.getBoolean("diagnostics_enabled", true)
+
     fun savedChatOpacity(): Int = prefs.getInt("chat_opacity", 52)
 
     fun saveChatOpacity(percent: Int) {
