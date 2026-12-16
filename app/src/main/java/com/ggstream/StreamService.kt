@@ -222,6 +222,9 @@ class StreamService : Service() {
     private var adaptLastDropped = 0L
     private var adaptLastTickMs = 0L
     private var adaptCooldownTicks = 0
+    private var adaptCutCooldownTicks = 0
+    private var adaptLastQueue = 0
+    private var adaptSendRateEwmaKbps = 0
     private var adaptStartedAtMs = 0L
     private var audioEncoder: AudioEncoder? = null
     private var camera: CameraCapture? = null
@@ -776,29 +779,38 @@ class StreamService : Service() {
         )
         // Let the connection settle and the first keyframes flush
         // before judging the network.
+        // Smoothed send rate: this connection stalls to zero for a
+        // tick, then flushes at full speed. The average across both
+        // is the real uplink capacity, not either tick alone.
+        adaptSendRateEwmaKbps = if (adaptSendRateEwmaKbps == 0) sendRateKbps
+            else (adaptSendRateEwmaKbps * 7 + sendRateKbps * 3) / 10
+        val queueGrowing = queue > adaptLastQueue
+        adaptLastQueue = queue
+        if (adaptCutCooldownTicks > 0) adaptCutCooldownTicks--
+        // Let the connection settle and the first keyframes flush
+        // before judging the network.
         if (now - adaptStartedAtMs < 6000) return
         if (stats.youtube.state != ConnectionState.LIVE) return
         val floor = 500
+        val congested = dropsDelta > 0 || (queue > 300 && queueGrowing)
         when {
-            dropsDelta > 0 || queue > 600 -> {
-                // Queue saturated: the send rate is the uplink.
-                // Aim under it, leaving room for audio.
-                val target = ((sendRateKbps - 200) * 85 / 100)
+            congested && (dropsDelta > 0 || adaptCutCooldownTicks == 0) -> {
+                // Aim under the smoothed uplink rate, but move in
+                // one measured step so a single stall cannot crash
+                // the bitrate to the floor.
+                val byCapacity = (adaptSendRateEwmaKbps * 85 / 100)
+                    .coerceAtLeast(floor)
+                val target = minOf(adaptCurrentKbps * 75 / 100, byCapacity)
                     .coerceIn(floor, adaptCeilingKbps)
-                    .coerceAtMost((adaptCurrentKbps * 80 / 100).coerceAtLeast(floor))
                 applyAdaptedBitrate(target, queue, sendRateKbps)
                 adaptCooldownTicks = 3
-            }
-            queue > 240 -> {
-                val target = (adaptCurrentKbps * 75 / 100).coerceAtLeast(floor)
-                applyAdaptedBitrate(target, queue, sendRateKbps)
-                adaptCooldownTicks = 3
+                adaptCutCooldownTicks = 2
             }
             queue < 80 && adaptCurrentKbps < adaptCeilingKbps -> {
                 if (adaptCooldownTicks > 0) {
                     adaptCooldownTicks--
                 } else {
-                    val step = maxOf(250, adaptCurrentKbps / 8)
+                    val step = maxOf(250, adaptCurrentKbps / 6)
                     val target = minOf(adaptCeilingKbps, adaptCurrentKbps + step)
                     applyAdaptedBitrate(target, queue, sendRateKbps)
                 }
@@ -837,6 +849,9 @@ class StreamService : Service() {
         adaptLastDropped = 0L
         adaptLastTickMs = 0L
         adaptCooldownTicks = 0
+        adaptCutCooldownTicks = 0
+        adaptLastQueue = 0
+        adaptSendRateEwmaKbps = 0
         adaptStartedAtMs = SystemClock.elapsedRealtime()
         updateState { it.copy(quality = qualityName, orientation = orientation) }
         Diagnostics.currentMode = "streaming"
