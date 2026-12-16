@@ -391,12 +391,16 @@ class ChatOverlay(private val context: Context) {
         val watchingLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         watchingLp.leftMargin = dp(density, 6)
         watching.layoutParams = watchingLp
-        val minimize = TextView(context).apply {
-            text = "–"
-            setTextColor(Color.parseColor("#D4D4D4"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            gravity = Gravity.CENTER
-            setPadding(dp(density, 10), 0, dp(density, 4), dp(density, 4))
+        val minimize = android.widget.ImageView(context).apply {
+            setImageResource(R.drawable.ic_chevron_down)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(41, 255, 255, 255))
+                setStroke(dp(density, 1), Color.argb(89, 255, 255, 255))
+            }
+            setPadding(dp(density, 8), dp(density, 8), dp(density, 8), dp(density, 8))
+            layoutParams = LinearLayout.LayoutParams(dp(density, 34), dp(density, 34))
+            contentDescription = "Minimize chat"
             setOnClickListener { minimize() }
         }
         header.addView(liveDot(density, 7))
