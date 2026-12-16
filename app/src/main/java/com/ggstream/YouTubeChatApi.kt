@@ -45,11 +45,16 @@ data class BroadcastContentDetails(
     @SerializedName("boundStreamId") val boundStreamId: String? = null
 )
 
+data class BroadcastStatistics(
+    @SerializedName("concurrentViewers") val concurrentViewers: String? = null
+)
+
 data class BroadcastItem(
     @SerializedName("id") val id: String? = null,
     @SerializedName("snippet") val snippet: BroadcastSnippet? = null,
     @SerializedName("status") val status: BroadcastStatus? = null,
-    @SerializedName("contentDetails") val contentDetails: BroadcastContentDetails? = null
+    @SerializedName("contentDetails") val contentDetails: BroadcastContentDetails? = null,
+    @SerializedName("statistics") val statistics: BroadcastStatistics? = null
 )
 
 data class LiveBroadcastsResponse(
