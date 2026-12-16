@@ -20,6 +20,14 @@ data class SavedBroadcast(
 )
 
 object YouTubeLiveManager {
+
+    private fun networkErrorMessage(e: Exception): String =
+        if (e is java.io.IOException) {
+            "No internet connection. Check your Wi-Fi and try again."
+        } else {
+            e.message ?: "Could not reach YouTube"
+        }
+
     private const val KEY_BROADCAST_ID = "yt_broadcast_id"
     private const val KEY_BROADCAST_TITLE = "yt_broadcast_title"
     private const val KEY_BROADCAST_DESC = "yt_broadcast_desc"
@@ -153,7 +161,7 @@ object YouTubeLiveManager {
                 Result.failure(Exception(ChatManager.youtubeErrorMessage(e)))
             } catch (e: Exception) {
                 Log.e("YouTubeLiveManager", "List broadcasts failed", e)
-                Result.failure(Exception(e.message ?: "Could not reach YouTube"))
+                Result.failure(Exception(networkErrorMessage(e)))
             }
         }
 
@@ -220,7 +228,7 @@ object YouTubeLiveManager {
             Result.failure(Exception(ChatManager.youtubeErrorMessage(e)))
         } catch (e: Exception) {
             Log.e("YouTubeLiveManager", "Use existing livestream failed", e)
-            Result.failure(Exception(e.message ?: "Could not reach YouTube"))
+            Result.failure(Exception(networkErrorMessage(e)))
         }
     }
 
@@ -300,7 +308,7 @@ object YouTubeLiveManager {
             Result.failure(Exception(ChatManager.youtubeErrorMessage(e)))
         } catch (e: Exception) {
             Log.e("YouTubeLiveManager", "Livestream create failed", e)
-            Result.failure(Exception(e.message ?: "Could not reach YouTube"))
+            Result.failure(Exception(networkErrorMessage(e)))
         }
     }
 
@@ -402,7 +410,7 @@ object YouTubeLiveManager {
             Result.failure(Exception(ChatManager.youtubeErrorMessage(e)))
         } catch (e: Exception) {
             Log.e("YouTubeLiveManager", "Livestream update failed", e)
-            Result.failure(Exception(e.message ?: "Could not reach YouTube"))
+            Result.failure(Exception(networkErrorMessage(e)))
         }
     }
 
@@ -453,7 +461,7 @@ object YouTubeLiveManager {
             Result.failure(Exception(ChatManager.youtubeErrorMessage(e)))
         } catch (e: Exception) {
             Log.e("YouTubeLiveManager", "Livestream delete failed", e)
-            Result.failure(Exception(e.message ?: "Could not reach YouTube"))
+            Result.failure(Exception(networkErrorMessage(e)))
         }
     }
 }

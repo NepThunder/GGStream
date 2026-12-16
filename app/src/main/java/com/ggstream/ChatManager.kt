@@ -92,6 +92,8 @@ object ChatManager {
             null
         } catch (e: HttpException) {
             youtubeErrorMessage(e)
+        } catch (e: java.io.IOException) {
+            "No internet connection. Check your Wi-Fi and try again."
         } catch (e: Exception) {
             e.message ?: "Could not reach YouTube"
         }
