@@ -4,10 +4,15 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -19,8 +24,8 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -40,12 +45,14 @@ class ChatOverlay(private val context: Context) {
     private var adapter: ChatAdapter? = null
     private var recyclerView: RecyclerView? = null
     private var statusView: TextView? = null
+    private var watchingView: TextView? = null
     private var collectJob: Job? = null
     private var statusJob: Job? = null
     private var viewerJob: Job? = null
     private val scopeJob = Job()
     private val scope = CoroutineScope(Dispatchers.Main + scopeJob)
-    private var bubbleView: TextView? = null
+    private var bubbleView: LinearLayout? = null
+    private var bubbleText: TextView? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var fullHeightPx = 0
     private var chatInput: EditText? = null
@@ -55,6 +62,7 @@ class ChatOverlay(private val context: Context) {
 
     val isShowing: Boolean get() = root != null
     val isMinimized: Boolean get() = bubbleView != null
+    val isVisible: Boolean get() = root != null || bubbleView != null
 
     private fun adjustPositionForKeyboard(source: String) {
         if (isDragging) return
@@ -137,14 +145,45 @@ class ChatOverlay(private val context: Context) {
                 statusView?.visibility = if (s.isBlank()) View.GONE else View.VISIBLE
             }
         }
+        viewerJob = scope.launch {
+            ChatManager.viewerCount.collectLatest { count ->
+                watchingView?.text = watchingLabel(count)
+            }
+        }
     }
 
     fun hide() {
+        cancelPanelJobs()
+        scopeJob.cancel()
+        removePanel()
+        hideBubble()
+    }
+
+    // Hide panel and bubble without ending the overlay, so the
+    // notification Show chat button can bring it back. Chat polling
+    // keeps running in ChatManager either way.
+    fun hideUi() {
+        cancelPanelJobs()
+        removePanel()
+        hideBubble()
+    }
+
+    fun minimize() {
+        cancelPanelJobs()
+        removePanel()
+        showBubble()
+    }
+
+    private fun cancelPanelJobs() {
         collectJob?.cancel()
         statusJob?.cancel()
+        viewerJob?.cancel()
         collectJob = null
         statusJob = null
-        scopeJob.cancel()
+        viewerJob = null
+    }
+
+    private fun removePanel() {
         keyboardListener?.let { listener ->
             root?.viewTreeObserver?.removeOnGlobalLayoutListener(listener)
         }
@@ -160,26 +199,7 @@ class ChatOverlay(private val context: Context) {
         adapter = null
         recyclerView = null
         statusView = null
-        hideBubble()
-    }
-
-    fun minimize() {
-        collectJob?.cancel()
-        statusJob?.cancel()
-        collectJob = null
-        statusJob = null
-        root?.let {
-            try {
-                windowManager.removeView(it)
-            } catch (_: Exception) {
-            }
-        }
-        root = null
-        params = null
-        adapter = null
-        recyclerView = null
-        statusView = null
-        showBubble()
+        watchingView = null
     }
 
     private fun showBubble() {
@@ -202,14 +222,28 @@ class ChatOverlay(private val context: Context) {
             y = (80 * density).toInt()
         }
         bubbleParams = p
-        val bubble = TextView(context).apply {
+        val label = TextView(context).apply {
             text = bubbleLabel(ChatManager.viewerCount.value)
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setPadding(dp(density, 16), dp(density, 10), dp(density, 16), dp(density, 10))
-            background = roundedBg(Color.parseColor("#FF3B30"), 24f, density)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        bubbleText = label
+        val bubble = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(density, 12), dp(density, 8), dp(density, 14), dp(density, 8))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(158, 0, 0, 0))
+                cornerRadius = 24f * density
+                setStroke(dp(density, 1), Color.argb(56, 255, 255, 255))
+            }
+            addView(liveDot(density, 7))
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            lp.leftMargin = dp(density, 7)
+            addView(label, lp)
         }
         bubble.setOnTouchListener(object : View.OnTouchListener {
             private var downX = 0f
@@ -256,20 +290,32 @@ class ChatOverlay(private val context: Context) {
             windowManager.addView(bubble, p)
         } catch (_: Exception) {
             bubbleView = null
+            bubbleText = null
             bubbleParams = null
             return
         }
         viewerJob = scope.launch {
             ChatManager.viewerCount.collectLatest { count ->
-                bubbleView?.text = bubbleLabel(count)
+                bubbleText?.text = bubbleLabel(count)
             }
         }
     }
 
-    private fun bubbleLabel(count: Int?): String = when {
-        count == null -> "Chat"
-        count >= 10000 -> "${count / 1000}K"
-        else -> count.toString()
+    private fun formatCount(count: Int): String =
+        if (count >= 10000) "${count / 1000}K" else count.toString()
+
+    private fun bubbleLabel(count: Int?): String =
+        if (count == null) "Chat" else formatCount(count)
+
+    private fun watchingLabel(count: Int?): String =
+        if (count == null) "Live" else "${formatCount(count)} watching"
+
+    private fun liveDot(density: Float, sizeDp: Int): View = View(context).apply {
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor("#FF3B30"))
+        }
+        layoutParams = LinearLayout.LayoutParams(dp(density, sizeDp), dp(density, sizeDp))
     }
 
     private fun hideBubble() {
@@ -282,6 +328,7 @@ class ChatOverlay(private val context: Context) {
             }
         }
         bubbleView = null
+        bubbleText = null
         bubbleParams = null
     }
 
@@ -296,8 +343,8 @@ class ChatOverlay(private val context: Context) {
     private fun buildView(density: Float): LinearLayout {
         val rootLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(Color.argb(235, 18, 18, 18), 16f, density)
-            setPadding(dp(density, 10), dp(density, 8), dp(density, 10), dp(density, 10))
+            background = roundedBg(Color.argb(133, 0, 0, 0), 12f, density)
+            setPadding(dp(density, 10), dp(density, 8), dp(density, 10), dp(density, 8))
             isFocusableInTouchMode = true
         }
 
@@ -305,27 +352,32 @@ class ChatOverlay(private val context: Context) {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val title = TextView(context).apply {
-            text = "Live chat"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        val watching = TextView(context).apply {
+            text = watchingLabel(ChatManager.viewerCount.value)
+            setTextColor(Color.parseColor("#E5E5E5"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setShadowLayer(3f, 0f, 1f, Color.argb(230, 0, 0, 0))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val close = Button(context).apply {
-            text = "✕"
-            setTextColor(Color.parseColor("#9A9A9A"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            background = null
-            setPadding(dp(density, 8), 0, dp(density, 8), 0)
+        watchingView = watching
+        val watchingLp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        watchingLp.leftMargin = dp(density, 6)
+        watching.layoutParams = watchingLp
+        val minimize = TextView(context).apply {
+            text = "–"
+            setTextColor(Color.parseColor("#D4D4D4"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.CENTER
+            setPadding(dp(density, 10), 0, dp(density, 4), dp(density, 4))
             setOnClickListener { minimize() }
         }
-        header.addView(title)
-        header.addView(close)
+        header.addView(liveDot(density, 7))
+        header.addView(watching)
+        header.addView(minimize)
         rootLayout.addView(header)
 
         val status = TextView(context).apply {
-            setTextColor(Color.parseColor("#9A9A9A"))
+            setTextColor(Color.parseColor("#BDBDBD"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             visibility = View.GONE
             setPadding(0, dp(density, 2), 0, dp(density, 4))
@@ -345,20 +397,28 @@ class ChatOverlay(private val context: Context) {
         recyclerView = rv
         rootLayout.addView(rv)
 
+        val divider = View(context).apply {
+            setBackgroundColor(Color.argb(46, 255, 255, 255))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(density, 1)
+            ).apply { topMargin = dp(density, 6) }
+        }
+        rootLayout.addView(divider)
+
         val inputRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(density, 8), 0, 0)
+            setPadding(0, dp(density, 4), 0, 0)
         }
         var focusMoveRunnable: Runnable? = null
         val input = EditText(context).apply {
             hint = "Chat…"
-            setHintTextColor(Color.parseColor("#666666"))
+            setHintTextColor(Color.parseColor("#BDBDBD"))
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             inputType = InputType.TYPE_CLASS_TEXT
-            background = roundedBg(Color.argb(255, 32, 32, 32), 10f, density)
-            setPadding(dp(density, 10), dp(density, 8), dp(density, 10), dp(density, 8))
+            background = null
+            setPadding(0, dp(density, 6), dp(density, 8), dp(density, 6))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setSingleLine(true)
             setOnTouchListener { v, event ->
@@ -373,17 +433,11 @@ class ChatOverlay(private val context: Context) {
                 false
             }
         }
-        val send = Button(context).apply {
-            text = "Send"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = roundedBg(Color.parseColor("#FF3B30"), 10f, density)
-            setPadding(dp(density, 12), dp(density, 6), dp(density, 12), dp(density, 6))
-            val lp = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-            lp.leftMargin = dp(density, 8)
-            layoutParams = lp
+        val send = ImageButton(context).apply {
+            setImageResource(R.drawable.ic_send)
+            background = null
+            setPadding(dp(density, 8), dp(density, 6), dp(density, 2), dp(density, 6))
+            contentDescription = "Send"
         }
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         focusMoveRunnable = Runnable {
@@ -499,41 +553,51 @@ private class ChatAdapter : RecyclerView.Adapter<ChatAdapter.VH>() {
         }
     }
 
-    class VH(val layout: LinearLayout, val author: TextView, val body: TextView) :
-        RecyclerView.ViewHolder(layout)
+    class VH(val line: TextView) : RecyclerView.ViewHolder(line)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val ctx = parent.context
         val density = ctx.resources.displayMetrics.density
-        val layout = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+        val line = TextView(ctx).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(Color.WHITE)
+            setLineSpacing(0f, 1.15f)
+            setShadowLayer(3f, 0f, 1f, Color.argb(230, 0, 0, 0))
+            setPadding(0, (2 * density).toInt(), 0, (2 * density).toInt())
+            layoutParams = RecyclerView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
-        val author = TextView(ctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        }
-        val body = TextView(ctx).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(Color.parseColor("#F5F5F5"))
-        }
-        layout.addView(author)
-        layout.addView(body)
-        return VH(layout, author, body)
+        return VH(line)
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
         val m = items[position]
-        holder.author.text = m.author
-        holder.author.setTextColor(
-            when {
-                m.isOwner -> Color.parseColor("#FF3B30")
-                m.isModerator -> Color.parseColor("#5B9BD5")
-                else -> Color.parseColor("#9A9A9A")
-            }
+        val nameColor = when {
+            m.isOwner -> Color.parseColor("#FF6B61")
+            m.isModerator -> Color.parseColor("#60A5FA")
+            else -> NAME_COLORS[Math.floorMod(m.author.hashCode(), NAME_COLORS.size)]
+        }
+        val text = SpannableStringBuilder()
+        text.append(m.author)
+        text.setSpan(
+            ForegroundColorSpan(nameColor), 0, m.author.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
-        holder.body.text = m.text
+        text.setSpan(
+            StyleSpan(Typeface.BOLD), 0, m.author.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        text.append(": ").append(m.text)
+        holder.line.text = text
     }
 
     override fun getItemCount(): Int = items.size
+
+    companion object {
+        private val NAME_COLORS = listOf(
+            "#C084FC", "#4ADE80", "#F472B6", "#FACC15", "#FB923C",
+            "#2DD4BF", "#F87171", "#A3E635", "#38BDF8", "#E879F9"
+        ).map { Color.parseColor(it) }
+    }
 }
