@@ -77,7 +77,8 @@ data class StreamUiState(
     val recordingSaved: String? = null,
     val error: String? = null,
     val source: String = StreamService.SOURCE_SCREEN,
-    val quality: String = StreamService.QUALITY_720P60
+    val quality: String = StreamService.QUALITY_720P60,
+    val orientation: String = StreamService.STREAM_ORIENT_HORIZONTAL
 )
 
 // Live-stream counters, kept on their own StateFlow so the 2 s stats
@@ -128,6 +129,9 @@ class StreamService : Service() {
         const val EXTRA_REC_CODEC = "rec_codec"
         const val EXTRA_REC_SAVE_LOCATION = "rec_save_location"
         const val EXTRA_REC_ORIENTATION = "rec_orientation"
+        const val EXTRA_STREAM_ORIENTATION = "stream_orientation"
+        const val STREAM_ORIENT_HORIZONTAL = "horizontal"
+        const val STREAM_ORIENT_VERTICAL = "vertical"
         const val REC_ORIENT_AUTO = "auto"
         const val REC_ORIENT_PORTRAIT = "portrait"
         const val REC_ORIENT_LANDSCAPE = "landscape"
@@ -158,9 +162,19 @@ class StreamService : Service() {
 
         private data class Quality(val width: Int, val height: Int, val fps: Int, val bitrateKbps: Int, val label: String)
 
-        private fun qualityFor(name: String): Quality = when (name) {
-            QUALITY_1080P30 -> Quality(1920, 1080, 30, 14000, "1920×1080 @ 30fps")
-            else -> Quality(1280, 720, 60, 8000, "1280×720 @ 60fps")
+        private fun qualityFor(name: String, vertical: Boolean = false): Quality {
+            val base = when (name) {
+                QUALITY_1080P30 -> Quality(1920, 1080, 30, 14000, "1920×1080 @ 30fps")
+                else -> Quality(1280, 720, 60, 8000, "1280×720 @ 60fps")
+            }
+            // Vertical swaps the frame to 9:16 for Shorts-style
+            // streams. Same pixel count, so bitrate ranges hold.
+            return if (vertical) {
+                base.copy(
+                    width = base.height, height = base.width,
+                    label = "${base.height}×${base.width} @ ${base.fps}fps"
+                )
+            } else base
         }
 
         private const val CHANNEL_ID = "live_stream"
@@ -345,6 +359,8 @@ class StreamService : Service() {
                 val youtubeKey = intent.getStringExtra(EXTRA_YOUTUBE_KEY).orEmpty()
                 source = intent.getStringExtra(EXTRA_SOURCE) ?: SOURCE_SCREEN
                 val quality = intent.getStringExtra(EXTRA_QUALITY) ?: QUALITY_720P60
+                val streamOrientation = intent.getStringExtra(EXTRA_STREAM_ORIENTATION)
+                    ?: STREAM_ORIENT_HORIZONTAL
                 val bitrateKbps = intent.getIntExtra(EXTRA_BITRATE, 0)
                 audioSource = intent.getStringExtra(EXTRA_AUDIO_SOURCE) ?: AUDIO_MIC
                 val recResolution = intent.getStringExtra(EXTRA_REC_RESOLUTION) ?: REC_RES_720P
@@ -456,7 +472,7 @@ class StreamService : Service() {
                     if (recordOnly) startRecordingSession(
                         recResolution, recFps, recBitrateKbps, recCodec, recSaveLocation, recOrientation
                     )
-                    else startStreaming(youtubeUrl, youtubeKey, quality, bitrateKbps)
+                    else startStreaming(youtubeUrl, youtubeKey, quality, bitrateKbps, streamOrientation)
                 }
                 return START_STICKY
             }
@@ -483,8 +499,12 @@ class StreamService : Service() {
         }
     }
 
-    private fun resolveQuality(qualityName: String, bitrateKbps: Int): Quality {
-        val base = qualityFor(qualityName)
+    private fun resolveQuality(
+        qualityName: String,
+        bitrateKbps: Int,
+        vertical: Boolean = false
+    ): Quality {
+        val base = qualityFor(qualityName, vertical)
         // 1080p30 is 6..14 Mbps, 720p60 is 2..10 Mbps; a value
         // outside that falls back to the quality's default.
         val minKbps = if (qualityName == QUALITY_1080P30) 6000 else 2000
@@ -718,10 +738,13 @@ class StreamService : Service() {
         youtubeUrl: String,
         youtubeKey: String,
         qualityName: String,
-        bitrateKbps: Int = 0
+        bitrateKbps: Int = 0,
+        orientation: String = STREAM_ORIENT_HORIZONTAL
     ) {
-        val quality = resolveQuality(qualityName, bitrateKbps)
-        updateState { it.copy(quality = qualityName) }
+        val quality = resolveQuality(
+            qualityName, bitrateKbps, orientation == STREAM_ORIENT_VERTICAL
+        )
+        updateState { it.copy(quality = qualityName, orientation = orientation) }
         // Diagnostics disabled 2026-12-01. Uncomment to re-enable.
         // Diagnostics.currentMode = "streaming"
         // Diagnostics.currentDetail = "$qualityName ${quality.width}x${quality.height}@${quality.fps} ${quality.bitrateKbps}kbps"

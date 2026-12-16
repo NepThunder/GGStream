@@ -24,6 +24,10 @@ fun LiveTab(
     }
 
     if (!live && !recording) {
+        OrientationSection(liveViewModel)
+    }
+
+    if (!live && !recording) {
         BitrateSection(liveViewModel)
     }
 

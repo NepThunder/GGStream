@@ -78,6 +78,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var pendingYoutubeKey = ""
     var pendingAudioSource = StreamService.AUDIO_MIC
     var pendingQuality = StreamService.QUALITY_720P60
+    var pendingStreamOrientation = StreamService.STREAM_ORIENT_HORIZONTAL
     var pendingBitrateKbps = 8000
     var pendingRecResolution = "720p"
     var pendingRecFps = 60
@@ -326,16 +327,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         youtubeKey: String,
         source: String,
         quality: String,
+        orientation: String,
         bitrateKbps: Int,
         audioSource: String
     ) {
         if (_uiState.value.goLiveStarting) return
         _uiState.update { it.copy(goLiveError = null, goLiveStarting = true) }
         settings.saveStreamSettings(youtubeKey, quality, bitrateKbps)
-        beginGoLive(youtubeUrl, youtubeKey, source, quality, bitrateKbps, audioSource)
+        beginGoLive(youtubeUrl, youtubeKey, source, quality, orientation, bitrateKbps, audioSource)
     }
 
-    fun goLiveYouTube(source: String, quality: String, bitrateKbps: Int, audioSource: String) {
+    fun goLiveYouTube(
+        source: String,
+        quality: String,
+        orientation: String,
+        bitrateKbps: Int,
+        audioSource: String
+    ) {
         if (_uiState.value.goLiveStarting) return
         if (!youTube.isSignedIn()) {
             _uiState.update { it.copy(goLiveError = "Connect YouTube first, or pick RTMP below and enter a stream key.") }
@@ -352,6 +360,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             youtubeKey = broadcast.streamKey,
             source = source,
             quality = quality,
+            orientation = orientation,
             bitrateKbps = bitrateKbps,
             audioSource = audioSource
         )
@@ -362,6 +371,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         youtubeKey: String,
         source: String,
         quality: String,
+        orientation: String,
         bitrateKbps: Int,
         audioSource: String
     ) {
@@ -372,6 +382,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             pendingYoutubeUrl = secureUrl
             pendingYoutubeKey = youtubeKey
             pendingQuality = quality
+            pendingStreamOrientation = orientation
             pendingBitrateKbps = bitrateKbps
             pendingAudioSource = audioSource
             _events.tryEmit(MainEvent.RequestScreenCapture)
@@ -381,6 +392,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 youtubeKey = youtubeKey,
                 source = StreamService.SOURCE_CAMERA,
                 quality = quality,
+                orientation = orientation,
                 bitrateKbps = bitrateKbps,
                 audioSource = audioSource
             )
@@ -447,6 +459,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     youtubeKey = pendingYoutubeKey,
                     source = StreamService.SOURCE_SCREEN,
                     quality = pendingQuality,
+                    orientation = pendingStreamOrientation,
                     bitrateKbps = pendingBitrateKbps,
                     audioSource = pendingAudioSource,
                     resultCode = resultCode,
