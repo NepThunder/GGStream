@@ -65,7 +65,9 @@ fun LiveStreamScreen(
             ModalDrawerSheet(drawerContainerColor = Bg) {
                 SettingsDrawer(
                     chatOpacity = mainUi.chatOpacity,
-                    onChatOpacityChange = { mainViewModel.setChatOpacity(it) }
+                    onChatOpacityChange = { mainViewModel.setChatOpacity(it) },
+                    diagnosticsEnabled = mainUi.diagnosticsEnabled,
+                    onDiagnosticsChange = { mainViewModel.setDiagnosticsEnabled(it) }
                 )
             }
         }

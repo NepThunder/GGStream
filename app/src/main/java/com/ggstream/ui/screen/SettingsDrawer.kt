@@ -35,7 +35,9 @@ import com.ggstream.TextSecondary
 @Composable
 fun SettingsDrawer(
     chatOpacity: Int,
-    onChatOpacityChange: (Int) -> Unit
+    onChatOpacityChange: (Int) -> Unit,
+    diagnosticsEnabled: Boolean,
+    onDiagnosticsChange: (Boolean) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -92,6 +94,38 @@ fun SettingsDrawer(
         )
         Spacer(Modifier.height(16.dp))
         ChatOpacityPreview(chatOpacity)
+        Spacer(Modifier.height(28.dp))
+        Text(
+            text = "DIAGNOSTICS",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = TextSecondary
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Save diagnostic logs",
+                fontSize = 15.sp,
+                color = TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            SlidingOnOffToggle(
+                checked = diagnosticsEnabled,
+                onCheckedChange = onDiagnosticsChange
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Records stream stats, bitrate changes and crashes to " +
+                "Android/data/com.ggstream/files/diagnostics. " +
+                "Share those files when something goes wrong so the " +
+                "problem can be found.",
+            fontSize = 13.sp,
+            color = TextSecondary
+        )
     }
 }
 
