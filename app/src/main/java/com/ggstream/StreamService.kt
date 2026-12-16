@@ -48,6 +48,7 @@ import uniffi.stream_core.StreamConfig
 import uniffi.stream_core.StreamException
 import uniffi.stream_core.StreamTarget
 import uniffi.stream_core.VideoCodec
+import uniffi.stream_core.ConnectionState
 import uniffi.stream_core.DualStreamStats
 import uniffi.stream_core.consumeKeyframeRequest
 import uniffi.stream_core.getRecordingStats
@@ -776,7 +777,7 @@ class StreamService : Service() {
         // Let the connection settle and the first keyframes flush
         // before judging the network.
         if (now - adaptStartedAtMs < 6000) return
-        if (stats.youtube.state.name != "Live") return
+        if (stats.youtube.state != ConnectionState.LIVE) return
         val floor = 500
         when {
             dropsDelta > 0 || queue > 600 -> {
