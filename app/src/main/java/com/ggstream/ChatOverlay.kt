@@ -42,6 +42,7 @@ class ChatOverlay(private val context: Context) {
     private var statusView: TextView? = null
     private var collectJob: Job? = null
     private var statusJob: Job? = null
+    private var viewerJob: Job? = null
     private val scopeJob = Job()
     private val scope = CoroutineScope(Dispatchers.Main + scopeJob)
     private var bubbleView: TextView? = null
@@ -202,7 +203,7 @@ class ChatOverlay(private val context: Context) {
         }
         bubbleParams = p
         val bubble = TextView(context).apply {
-            text = "Chat"
+            text = bubbleLabel(ChatManager.viewerCount.value)
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -256,10 +257,24 @@ class ChatOverlay(private val context: Context) {
         } catch (_: Exception) {
             bubbleView = null
             bubbleParams = null
+            return
+        }
+        viewerJob = scope.launch {
+            ChatManager.viewerCount.collectLatest { count ->
+                bubbleView?.text = bubbleLabel(count)
+            }
         }
     }
 
+    private fun bubbleLabel(count: Int?): String = when {
+        count == null -> "Chat"
+        count >= 10000 -> "${count / 1000}K"
+        else -> count.toString()
+    }
+
     private fun hideBubble() {
+        viewerJob?.cancel()
+        viewerJob = null
         bubbleView?.let {
             try {
                 windowManager.removeView(it)

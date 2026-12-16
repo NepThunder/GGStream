@@ -1396,9 +1396,9 @@ class StreamService : Service() {
         if (!YouTubeAuth.isSignedIn(this)) { Log.d("StreamService", "chat not starting: not signed in"); return }
         if (!Settings.canDrawOverlays(this)) { Log.d("StreamService", "chat not starting: no overlay permission"); return }
         chatAvailable = true
-        Log.d("StreamService", "chat polling started; overlay hidden until user taps Show chat")
+        Log.d("StreamService", "chat polling started; overlay shown automatically")
         ChatManager.start(applicationContext, scope)
-        updateNotification("Live — tap Show chat in the notification to open chat")
+        showChatOverlay()
     }
 
     private fun showChatOverlay() {

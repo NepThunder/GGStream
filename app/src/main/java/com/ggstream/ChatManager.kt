@@ -28,8 +28,13 @@ object ChatManager {
     private val _status = MutableStateFlow("")
     val status: StateFlow<String> = _status.asStateFlow()
 
+    private val _viewerCount = MutableStateFlow<Int?>(null)
+    val viewerCount: StateFlow<Int?> = _viewerCount.asStateFlow()
+
     private var pollJob: Job? = null
     private var liveChatId: String? = null
+    private var broadcastId: String? = null
+    private var lastViewerFetchMs = 0L
     private var pageToken: String? = null
     @Volatile
     private var token: String? = null
@@ -109,8 +114,11 @@ object ChatManager {
     fun start(context: Context, scope: CoroutineScope) {
         stop()
         _messages.value = emptyList()
+        _viewerCount.value = null
         pageToken = null
         liveChatId = null
+        broadcastId = null
+        lastViewerFetchMs = 0L
         pollJob = scope.launch {
             var backoffMs = 5000L
             while (isActive) {
@@ -142,6 +150,7 @@ object ChatManager {
                             continue
                         }
                         liveChatId = id
+                        broadcastId = live?.id
                         _status.value = "Connected to live chat"
                     }
                     val resp = YouTubeChatApi.service.listChatMessages(
@@ -168,6 +177,25 @@ object ChatManager {
                         _messages.value =
                             (_messages.value + fresh.filter { it.id !in seen }).takeLast(100)
                     }
+                    val bid = broadcastId
+                    val tok = token
+                    if (bid != null && tok != null &&
+                        System.currentTimeMillis() - lastViewerFetchMs >= 30000
+                    ) {
+                        lastViewerFetchMs = System.currentTimeMillis()
+                        try {
+                            val stats = YouTubeChatApi.service.listLiveBroadcasts(
+                                part = "statistics",
+                                mine = null,
+                                id = bid,
+                                auth = "Bearer $tok"
+                            )
+                            _viewerCount.value = stats.items.firstOrNull()
+                                ?.statistics?.concurrentViewers?.toIntOrNull()
+                        } catch (e: Exception) {
+                            Log.d("ChatManager", "viewer count fetch failed: ${e.message}")
+                        }
+                    }
                     backoffMs = 5000L
                     val interval = (resp.pollingIntervalMillis ?: 10000).coerceIn(5000, 30000)
                     delay(interval.toLong())
@@ -193,6 +221,8 @@ object ChatManager {
         pollJob?.cancel()
         pollJob = null
         liveChatId = null
+        broadcastId = null
+        _viewerCount.value = null
         pageToken = null
         token = null
     }
