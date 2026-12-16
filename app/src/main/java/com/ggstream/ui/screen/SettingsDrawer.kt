@@ -146,7 +146,6 @@ fun SettingsDrawer(
             )
         }
         Spacer(Modifier.height(12.dp))
-        val context = androidx.compose.ui.platform.LocalContext.current
         Button(
             onClick = { shareDiagnostics(context) },
             colors = ButtonDefaults.buttonColors(
