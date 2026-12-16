@@ -49,6 +49,9 @@ class ChatOverlay(private val context: Context) {
     private var collectJob: Job? = null
     private var statusJob: Job? = null
     private var viewerJob: Job? = null
+    private var opacityJob: Job? = null
+    private var panelBg: GradientDrawable? = null
+    private var bubbleBg: GradientDrawable? = null
     private val scopeJob = Job()
     private val scope = CoroutineScope(Dispatchers.Main + scopeJob)
     private var bubbleView: LinearLayout? = null
@@ -150,6 +153,11 @@ class ChatOverlay(private val context: Context) {
                 watchingView?.text = watchingLabel(count)
             }
         }
+        opacityJob = scope.launch {
+            ChatManager.chatOpacity.collectLatest { percent ->
+                panelBg?.alpha = percent * 255 / 100
+            }
+        }
     }
 
     fun hide() {
@@ -178,9 +186,11 @@ class ChatOverlay(private val context: Context) {
         collectJob?.cancel()
         statusJob?.cancel()
         viewerJob?.cancel()
+        opacityJob?.cancel()
         collectJob = null
         statusJob = null
         viewerJob = null
+        opacityJob = null
     }
 
     private fun removePanel() {
@@ -200,6 +210,7 @@ class ChatOverlay(private val context: Context) {
         recyclerView = null
         statusView = null
         watchingView = null
+        panelBg = null
     }
 
     private fun showBubble() {
@@ -234,10 +245,11 @@ class ChatOverlay(private val context: Context) {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(density, 12), dp(density, 8), dp(density, 14), dp(density, 8))
             background = GradientDrawable().apply {
-                setColor(Color.argb(158, 0, 0, 0))
+                setColor(Color.BLACK)
+                alpha = bubbleAlpha(ChatManager.chatOpacity.value)
                 cornerRadius = 24f * density
                 setStroke(dp(density, 1), Color.argb(56, 255, 255, 255))
-            }
+            }.also { bubbleBg = it }
             addView(liveDot(density, 7))
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -299,7 +311,17 @@ class ChatOverlay(private val context: Context) {
                 bubbleText?.text = bubbleLabel(count)
             }
         }
+        opacityJob = scope.launch {
+            ChatManager.chatOpacity.collectLatest { percent ->
+                bubbleBg?.alpha = bubbleAlpha(percent)
+            }
+        }
     }
+
+    // The bubble sits a little more opaque than the panel so the
+    // count stays easy to spot over bright gameplay.
+    private fun bubbleAlpha(percent: Int): Int =
+        minOf(100, percent + 10) * 255 / 100
 
     private fun formatCount(count: Int): String =
         if (count >= 10000) "${count / 1000}K" else count.toString()
@@ -321,6 +343,9 @@ class ChatOverlay(private val context: Context) {
     private fun hideBubble() {
         viewerJob?.cancel()
         viewerJob = null
+        opacityJob?.cancel()
+        opacityJob = null
+        bubbleBg = null
         bubbleView?.let {
             try {
                 windowManager.removeView(it)
@@ -343,7 +368,10 @@ class ChatOverlay(private val context: Context) {
     private fun buildView(density: Float): LinearLayout {
         val rootLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(Color.argb(133, 0, 0, 0), 12f, density)
+            background = roundedBg(Color.BLACK, 12f, density).also {
+                it.alpha = ChatManager.chatOpacity.value * 255 / 100
+                panelBg = it
+            }
             setPadding(dp(density, 10), dp(density, 8), dp(density, 10), dp(density, 8))
             isFocusableInTouchMode = true
         }

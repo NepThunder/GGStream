@@ -31,6 +31,15 @@ object ChatManager {
     private val _viewerCount = MutableStateFlow<Int?>(null)
     val viewerCount: StateFlow<Int?> = _viewerCount.asStateFlow()
 
+    // Chat panel background opacity in percent. The overlay collects
+    // this so slider changes apply live, even mid-stream.
+    private val _chatOpacity = MutableStateFlow(52)
+    val chatOpacity: StateFlow<Int> = _chatOpacity.asStateFlow()
+
+    fun setChatOpacity(percent: Int) {
+        _chatOpacity.value = percent.coerceIn(0, 100)
+    }
+
     private var pollJob: Job? = null
     private var liveChatId: String? = null
     private var broadcastId: String? = null
@@ -113,6 +122,8 @@ object ChatManager {
 
     fun start(context: Context, scope: CoroutineScope) {
         stop()
+        _chatOpacity.value =
+            SecurePrefs.prefs(context).getInt("chat_opacity", 52).coerceIn(0, 100)
         _messages.value = emptyList()
         _viewerCount.value = null
         pageToken = null

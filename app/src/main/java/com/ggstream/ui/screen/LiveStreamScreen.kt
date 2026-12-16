@@ -15,16 +15,22 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ggstream.AccentText
+import com.ggstream.Bg
 import com.ggstream.CardBg
 import com.ggstream.LiveRed
 import com.ggstream.SegBg
@@ -32,6 +38,7 @@ import com.ggstream.TextPrimary
 import com.ggstream.TextSecondary
 import com.ggstream.ui.viewmodel.LiveStreamViewModel
 import com.ggstream.ui.viewmodel.MainViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun LiveStreamScreen(
@@ -39,6 +46,7 @@ fun LiveStreamScreen(
     liveViewModel: LiveStreamViewModel
 ) {
     val liveUi by liveViewModel.uiState.collectAsState()
+    val mainUi by mainViewModel.uiState.collectAsState()
     val serviceState by liveViewModel.streamState.collectAsState()
     // Persist the live quality and bitrate as they change, so a custom
     // bitrate survives leaving this screen (the setup screen replaces
@@ -48,7 +56,20 @@ fun LiveStreamScreen(
     }
     val live = serviceState.isStreaming
     val recording = serviceState.isRecording
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(drawerContainerColor = Bg) {
+                SettingsDrawer(
+                    chatOpacity = mainUi.chatOpacity,
+                    onChatOpacityChange = { mainViewModel.setChatOpacity(it) }
+                )
+            }
+        }
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -61,7 +82,8 @@ fun LiveStreamScreen(
         ScreenHeader(
             live = live,
             recording = recording,
-            onCycleTheme = { mainViewModel.cycleTheme() }
+            onCycleTheme = { mainViewModel.cycleTheme() },
+            onOpenMenu = { scope.launch { drawerState.open() } }
         )
 
         Row(
@@ -149,5 +171,6 @@ fun LiveStreamScreen(
                 modifier = Modifier.clickable { mainViewModel.openLegalPage("/privacy") }
             )
         }
+    }
     }
 }
