@@ -61,6 +61,32 @@ fun SettingsDrawer(
         )
         Spacer(Modifier.height(24.dp))
         SectionHeading(
+            title = "APPEARANCE",
+            help = "Dark or light mode. It applies to whichever theme " +
+                "is active. Tap the GGStream name at the top to change " +
+                "the theme itself."
+        )
+        Spacer(Modifier.height(14.dp))
+        val context = androidx.compose.ui.platform.LocalContext.current
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(com.ggstream.SegBg, RoundedCornerShape(14.dp))
+                .padding(4.dp)
+        ) {
+            ModeOption(
+                label = "Dark",
+                selected = com.ggstream.GGTheme.darkMode,
+                modifier = Modifier.weight(1f)
+            ) { com.ggstream.GGTheme.setDarkMode(context, true) }
+            ModeOption(
+                label = "Light",
+                selected = !com.ggstream.GGTheme.darkMode,
+                modifier = Modifier.weight(1f)
+            ) { com.ggstream.GGTheme.setDarkMode(context, false) }
+        }
+        Spacer(Modifier.height(28.dp))
+        SectionHeading(
             title = "CHAT",
             help = "How see-through the chat background is while you " +
                 "stream. Lower means more of your game shows through. " +
@@ -291,5 +317,31 @@ private fun SectionHeading(title: String, help: String) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ModeOption(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .background(
+                if (selected) com.ggstream.SegSel else Color.Transparent,
+                RoundedCornerShape(10.dp)
+            )
+            .clickable { onClick() }
+            .padding(vertical = 9.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) com.ggstream.SegSelText else TextSecondary
+        )
     }
 }
