@@ -170,7 +170,7 @@ object YouTubeAuth {
             if (access == null) {
                 Log.e("YouTubeAuth", "Token refresh failed: ${resp.error} ${resp.errorDescription}")
                 if (resp.error == "invalid_grant") signOut(context)
-                return TokenResult.Error("YouTube sign-in expired — reconnect YouTube.")
+                return TokenResult.Error("YouTube sign-in expired. Reconnect YouTube.")
             }
             saveTokens(
                 context,

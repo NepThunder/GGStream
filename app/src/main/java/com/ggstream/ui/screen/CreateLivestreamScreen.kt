@@ -150,14 +150,14 @@ fun CreateLivestreamScreen(
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
-                        text = "Scheduled Livestreams",
+                        text = "Scheduled livestreams",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TextPrimary
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Pick one to go live on it.",
+                        text = "Pick one to go live with.",
                         fontSize = 13.sp,
                         color = TextSecondary
                     )

@@ -391,7 +391,7 @@ object YouTubeLiveManager {
                     // Details are already saved; only the thumbnail failed.
                     Log.e("YouTubeLiveManager", "Thumbnail update failed", e)
                     return@withContext Result.failure(
-                        Exception("Details saved, but the thumbnail could not be uploaded — try again.")
+                        Exception("Details saved, but the thumbnail could not be uploaded. Try again.")
                     )
                 }
                 Log.i("YouTubeLiveManager", "Thumbnail updated for livestream: ${broadcast.id}")
