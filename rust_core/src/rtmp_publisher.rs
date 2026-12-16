@@ -108,15 +108,17 @@ pub struct DisconnectRingBuffer {
     notify: Notify,
     closed: AtomicBool,
     dropped_counter: Arc<AtomicU64>,
+    queue_packets: Arc<AtomicU64>,
 }
 
 impl DisconnectRingBuffer {
-    pub fn new(dropped_counter: Arc<AtomicU64>) -> Self {
+    pub fn new(dropped_counter: Arc<AtomicU64>, queue_packets: Arc<AtomicU64>) -> Self {
         Self {
             queue: Mutex::new(VecDeque::with_capacity(DISCONNECT_BUFFER_CAPACITY)),
             notify: Notify::new(),
             closed: AtomicBool::new(false),
             dropped_counter,
+            queue_packets,
         }
     }
 
@@ -144,6 +146,7 @@ impl DisconnectRingBuffer {
             self.dropped_counter.fetch_add(1, Ordering::Relaxed);
         }
         q.push_back(packet);
+        self.queue_packets.store(q.len() as u64, Ordering::Relaxed);
         drop(q);
         self.notify.notify_one();
     }
@@ -153,6 +156,7 @@ impl DisconnectRingBuffer {
             {
                 let mut q = self.queue.lock().unwrap();
                 if let Some(pkt) = q.pop_front() {
+                    self.queue_packets.store(q.len() as u64, Ordering::Relaxed);
                     return Some(pkt);
                 }
                 if self.closed.load(Ordering::Acquire) {
@@ -174,6 +178,7 @@ pub struct PublisherMetrics {
     pub bytes_sent: AtomicU64,
     pub video_frames_sent: AtomicU64,
     pub dropped_packets: Arc<AtomicU64>,
+    pub queue_packets: Arc<AtomicU64>,
     pub reconnect_attempts: AtomicU32,
     pub target_bitrate_kbps: u32,
     pub last_error: RwLock<String>,
@@ -189,6 +194,7 @@ impl PublisherMetrics {
             bytes_sent: AtomicU64::new(0),
             video_frames_sent: AtomicU64::new(0),
             dropped_packets: Arc::new(AtomicU64::new(0)),
+            queue_packets: Arc::new(AtomicU64::new(0)),
             reconnect_attempts: AtomicU32::new(0),
             target_bitrate_kbps,
             last_error: RwLock::new(String::new()),
@@ -206,6 +212,7 @@ impl PublisherMetrics {
             dropped_packets: self.dropped_packets.load(Ordering::Relaxed),
             reconnect_attempts: self.reconnect_attempts.load(Ordering::Relaxed),
             target_bitrate_kbps: self.target_bitrate_kbps,
+            queue_packets: self.queue_packets.load(Ordering::Relaxed) as u32,
             last_error: self.last_error.read().unwrap().clone(),
         }
     }

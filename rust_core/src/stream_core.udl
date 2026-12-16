@@ -101,6 +101,7 @@ dictionary TargetStats {
     u64 dropped_packets;
     u32 reconnect_attempts;
     u32 target_bitrate_kbps;
+    u32 queue_packets;
     string last_error;
 };
 
