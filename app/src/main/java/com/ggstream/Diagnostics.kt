@@ -81,7 +81,26 @@ object Diagnostics {
             isDaemon = true
             start()
         }
+        pruneOldReports()
         logEvent("diagnostics started")
+    }
+
+    // Only the latest logs are ever shared, and the folder is not
+    // reachable by users, so old incident reports are deleted.
+    // latest.txt always holds the newest one.
+    private fun pruneOldReports() {
+        try {
+            val dir = reportDir() ?: return
+            val reports = dir.listFiles { f ->
+                (f.name.startsWith("crash_") || f.name.startsWith("anr_")) &&
+                    f.name.endsWith(".txt")
+            } ?: return
+            val newest = reports.maxByOrNull { it.lastModified() }
+            for (f in reports) {
+                if (f != newest) f.delete()
+            }
+        } catch (_: Exception) {
+        }
     }
 
     fun logEvent(event: String) {
@@ -147,6 +166,7 @@ object Diagnostics {
         File(dir, name).writeText(text)
         File(dir, "latest.txt").writeText(text)
         Log.w(TAG, "ANR report written: $name")
+        pruneOldReports()
     }
 
     private fun writeReport(kind: String, thread: Thread, throwable: Throwable) {
@@ -162,6 +182,7 @@ object Diagnostics {
         File(dir, name).writeText(text)
         File(dir, "latest.txt").writeText(text)
         Log.w(TAG, "Crash report written: $name")
+        pruneOldReports()
     }
 
     private fun header(sb: StringBuilder, kind: String) {
