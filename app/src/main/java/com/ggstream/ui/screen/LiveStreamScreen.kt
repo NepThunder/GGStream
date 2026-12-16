@@ -4,14 +4,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,11 +61,20 @@ fun LiveStreamScreen(
     val recording = serviceState.isRecording
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val menuFraction by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (drawerState.targetValue == DrawerValue.Open) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(300),
+        label = "menuIcon"
+    )
 
+    Box(modifier = Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-            ModalDrawerSheet(drawerContainerColor = Bg) {
+            ModalDrawerSheet(
+                drawerContainerColor = Bg,
+                modifier = Modifier.width(320.dp)
+            ) {
                 SettingsDrawer(
                     chatOpacity = mainUi.chatOpacity,
                     onChatOpacityChange = { mainViewModel.setChatOpacity(it) },
@@ -84,8 +96,7 @@ fun LiveStreamScreen(
         ScreenHeader(
             live = live,
             recording = recording,
-            onCycleTheme = { mainViewModel.cycleTheme() },
-            onOpenMenu = { scope.launch { drawerState.open() } }
+            onCycleTheme = { mainViewModel.cycleTheme() }
         )
 
         Row(
@@ -174,5 +185,19 @@ fun LiveStreamScreen(
             )
         }
     }
+    }
+    AnimatedMenuIcon(
+        fraction = menuFraction,
+        onClick = {
+            scope.launch {
+                if (drawerState.isOpen) drawerState.close()
+                else drawerState.open()
+            }
+        },
+        modifier = Modifier
+            .statusBarsPadding()
+            .padding(top = 20.dp)
+            .offset(x = (14 + 252 * menuFraction).dp)
+    )
     }
 }

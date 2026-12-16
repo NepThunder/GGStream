@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,28 +31,19 @@ import com.ggstream.TextSecondary
 fun ScreenHeader(
     live: Boolean,
     recording: Boolean,
-    onCycleTheme: () -> Unit,
-    onOpenMenu: () -> Unit
+    onCycleTheme: () -> Unit
 ) {
     Box(
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        // The animated menu icon overlays this spot from
+        // LiveStreamScreen so it can ride the drawer edge.
+        Spacer(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .clickable { onOpenMenu() }
-                .padding(horizontal = 4.dp, vertical = 10.dp)
-        ) {
-            repeat(3) {
-                Box(
-                    modifier = Modifier
-                        .width(20.dp)
-                        .height(2.5.dp)
-                        .background(TextPrimary, RoundedCornerShape(2.dp))
-                )
-            }
-        }
+                .width(28.dp)
+                .height(36.dp)
+        )
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -113,6 +105,59 @@ fun ScreenHeader(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
+        }
+    }
+}
+
+// Hamburger that morphs into a cross as the drawer opens.
+// fraction 0 = hamburger, 1 = cross.
+@Composable
+fun AnimatedMenuIcon(
+    fraction: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .width(44.dp)
+            .height(44.dp)
+            .clickable { onClick() }
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(20.dp)
+                    .height(2.5.dp)
+                    .graphicsLayer {
+                        translationY = 6.5.dp.toPx() * fraction
+                        rotationZ = 45f * fraction
+                    }
+                    .background(TextPrimary, RoundedCornerShape(2.dp))
+            )
+            Box(
+                modifier = Modifier
+                    .width(20.dp)
+                    .height(2.5.dp)
+                    .graphicsLayer {
+                        alpha = 1f - fraction
+                        scaleX = 1f - fraction
+                    }
+                    .background(TextPrimary, RoundedCornerShape(2.dp))
+            )
+            Box(
+                modifier = Modifier
+                    .width(20.dp)
+                    .height(2.5.dp)
+                    .graphicsLayer {
+                        translationY = -6.5.dp.toPx() * fraction
+                        rotationZ = -45f * fraction
+                    }
+                    .background(TextPrimary, RoundedCornerShape(2.dp))
+            )
         }
     }
 }
