@@ -59,6 +59,49 @@ fun QualitySection(
 }
 
 @Composable
+fun OrientationSection(
+    liveViewModel: LiveStreamViewModel
+) {
+    val liveUi by liveViewModel.uiState.collectAsState()
+    Column {
+        Text(
+            text = "Orientation",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = TextSecondary
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SegBg, RoundedCornerShape(14.dp))
+                .padding(4.dp)
+        ) {
+            SourceOption(
+                label = "Horizontal",
+                selected = liveUi.streamOrientation == StreamService.STREAM_ORIENT_HORIZONTAL,
+                onClick = { liveViewModel.setStreamOrientation(StreamService.STREAM_ORIENT_HORIZONTAL) },
+                modifier = Modifier.weight(1f)
+            )
+            SourceOption(
+                label = "Vertical",
+                selected = liveUi.streamOrientation == StreamService.STREAM_ORIENT_VERTICAL,
+                onClick = { liveViewModel.setStreamOrientation(StreamService.STREAM_ORIENT_VERTICAL) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (liveUi.streamOrientation == StreamService.STREAM_ORIENT_VERTICAL) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Vertical 9:16 for YouTube Shorts. Hold your phone upright while streaming.",
+                fontSize = 12.sp,
+                color = TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
 fun BitrateSection(
     liveViewModel: LiveStreamViewModel
 ) {

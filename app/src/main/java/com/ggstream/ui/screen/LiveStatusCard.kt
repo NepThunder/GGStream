@@ -31,7 +31,13 @@ fun LiveStatusCard(
     val live = serviceState.isStreaming
     val recording = serviceState.isRecording
     val liveSource = serviceState.source
-    val qualityLabel = if (serviceState.quality == StreamService.QUALITY_1080P30) "1920×1080 @ 30fps" else "1280×720 @ 60fps"
+    val vertical = serviceState.orientation == StreamService.STREAM_ORIENT_VERTICAL
+    val qualityLabel = when {
+        serviceState.quality == StreamService.QUALITY_1080P30 && vertical -> "1080×1920 @ 30fps"
+        serviceState.quality == StreamService.QUALITY_1080P30 -> "1920×1080 @ 30fps"
+        vertical -> "720×1280 @ 60fps"
+        else -> "1280×720 @ 60fps"
+    }
     Surface(
         color = CardBg,
         shape = RoundedCornerShape(20.dp),

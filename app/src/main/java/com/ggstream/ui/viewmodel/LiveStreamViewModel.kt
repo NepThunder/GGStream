@@ -20,6 +20,7 @@ data class LiveStreamUiState(
     val source: String = StreamService.SOURCE_SCREEN,
     val audioSource: String = StreamService.AUDIO_MIC,
     val quality: String = StreamService.QUALITY_720P60,
+    val streamOrientation: String = StreamService.STREAM_ORIENT_HORIZONTAL,
     val bitrateText: String = "8000",
     val enteredBitrateKbps: Int = 8000,
     val minBitrateKbps: Int = 2000,
@@ -126,6 +127,7 @@ class LiveStreamViewModel(
             youtubeKey = settings.savedStreamKey(),
             audioSource = settings.savedAudioSource(),
             quality = initialQuality,
+            streamOrientation = settings.savedStreamOrientation(),
             bitrateText = initialBitrateText,
             recResolution = settings.savedRecResolution(),
             recFps = settings.savedRecFps(),
@@ -164,6 +166,11 @@ class LiveStreamViewModel(
             }
             current.copy(quality = quality, bitrateText = newBitrateText).withDerived()
         }
+    }
+
+    fun setStreamOrientation(orientation: String) {
+        _uiState.update { it.copy(streamOrientation = orientation) }
+        settings.saveStreamOrientation(orientation)
     }
 
     fun setBitrateText(text: String) {
@@ -224,13 +231,16 @@ class LiveStreamViewModel(
     fun goLive() {
         val s = _uiState.value
         mainViewModel.startGoLive(
-            s.youtubeUrl, s.youtubeKey, s.source, s.quality, s.bitrateKbps, s.effectiveAudioSource
+            s.youtubeUrl, s.youtubeKey, s.source, s.quality, s.streamOrientation,
+            s.bitrateKbps, s.effectiveAudioSource
         )
     }
 
     fun goLiveYouTube() {
         val s = _uiState.value
-        mainViewModel.goLiveYouTube(s.source, s.quality, s.bitrateKbps, s.effectiveAudioSource)
+        mainViewModel.goLiveYouTube(
+            s.source, s.quality, s.streamOrientation, s.bitrateKbps, s.effectiveAudioSource
+        )
     }
 
     fun record() {

@@ -12,6 +12,15 @@ class SettingsRepository(context: Context) {
 
     fun savedStreamKey(): String = prefs.getString("youtube_key", "") ?: ""
 
+    fun savedStreamOrientation(): String =
+        if (prefs.getString("stream_orientation", null) == StreamService.STREAM_ORIENT_VERTICAL)
+            StreamService.STREAM_ORIENT_VERTICAL
+        else StreamService.STREAM_ORIENT_HORIZONTAL
+
+    fun saveStreamOrientation(orientation: String) {
+        prefs.edit().putString("stream_orientation", orientation).apply()
+    }
+
     fun savedQuality(): String =
         prefs.getString("quality", StreamService.QUALITY_720P60) ?: StreamService.QUALITY_720P60
 

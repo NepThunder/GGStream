@@ -26,6 +26,7 @@ class StreamRepository(context: Context) {
         youtubeKey: String,
         source: String,
         quality: String = StreamService.QUALITY_720P60,
+        orientation: String = StreamService.STREAM_ORIENT_HORIZONTAL,
         bitrateKbps: Int = 0,
         audioSource: String = StreamService.AUDIO_MIC,
         resultCode: Int = 0,
@@ -37,6 +38,7 @@ class StreamRepository(context: Context) {
             putExtra(StreamService.EXTRA_YOUTUBE_KEY, youtubeKey)
             putExtra(StreamService.EXTRA_SOURCE, source)
             putExtra(StreamService.EXTRA_QUALITY, quality)
+            putExtra(StreamService.EXTRA_STREAM_ORIENTATION, orientation)
             putExtra(StreamService.EXTRA_BITRATE, bitrateKbps)
             putExtra(StreamService.EXTRA_AUDIO_SOURCE, audioSource)
             if (source == StreamService.SOURCE_SCREEN) {
