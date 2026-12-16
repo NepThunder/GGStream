@@ -114,8 +114,116 @@ val AppThemeColors: Map<AppTheme, ThemeColors> = mapOf(
     AppTheme.BLUSH to BlushColors
 )
 
+
+// Every theme has a dark and a light variant sharing its accent
+// identity. The Appearance setting picks the mode; tapping the
+// GGStream pill still cycles the theme family.
+private val EmberLightColors = ThemeColors(
+    bg = Color(0xFFFAF7F2),
+    cardBg = Color(0xFFFFFFFF),
+    fieldBg = Color(0xFFF0E9DE),
+    border = Color(0x221C1917),
+    textPrimary = Color(0xFF292524),
+    textSecondary = Color(0xFF78716C),
+    accent = Color(0xFFD97706),
+    accentText = Color(0xFFB45309),
+    accentDark = Color(0xFF92400E),
+    segBg = Color(0xFFF0E9DE),
+    segSel = Color(0xFFF59E0B),
+    segSelText = Color(0xFF1C1917)
+)
+
+private val MintDarkColors = ThemeColors(
+    bg = Color(0xFF14201B),
+    cardBg = Color(0xFF1E2E26),
+    fieldBg = Color(0xFF2A3F34),
+    border = Color(0x22E6F2E4),
+    textPrimary = Color(0xFFE6F2E4),
+    textSecondary = Color(0xFF9DB8A6),
+    accent = Color(0xFF7CA982),
+    accentText = Color(0xFFA7CDB0),
+    accentDark = Color(0xFF4C7A57),
+    segBg = Color(0xFF1E2E26),
+    segSel = Color(0xFF7CA982),
+    segSelText = Color(0xFF14201B)
+)
+
+private val ForestLightColors = ThemeColors(
+    bg = Color(0xFFF2F0E6),
+    cardBg = Color(0xFFFFFFFF),
+    fieldBg = Color(0xFFE3E6D3),
+    border = Color(0x2234252F),
+    textPrimary = Color(0xFF34252F),
+    textSecondary = Color(0xFF6B7A63),
+    accent = Color(0xFF3E7C59),
+    accentText = Color(0xFF3E7C59),
+    accentDark = Color(0xFF2F4A3A),
+    segBg = Color(0xFFE3E6D3),
+    segSel = Color(0xFF519872),
+    segSelText = Color(0xFFFFFFFF)
+)
+
+private val OceanLightColors = ThemeColors(
+    bg = Color(0xFFF0F6FC),
+    cardBg = Color(0xFFFFFFFF),
+    fieldBg = Color(0xFFDCEBF7),
+    border = Color(0x220F172A),
+    textPrimary = Color(0xFF0F172A),
+    textSecondary = Color(0xFF5B7186),
+    accent = Color(0xFF0284C7),
+    accentText = Color(0xFF0284C7),
+    accentDark = Color(0xFF0369A1),
+    segBg = Color(0xFFDCEBF7),
+    segSel = Color(0xFF0EA5E9),
+    segSelText = Color(0xFFFFFFFF)
+)
+
+private val BlushDarkColors = ThemeColors(
+    bg = Color(0xFF241418),
+    cardBg = Color(0xFF33202A),
+    fieldBg = Color(0xFF452C38),
+    border = Color(0x22FFF1F2),
+    textPrimary = Color(0xFFFFF1F2),
+    textSecondary = Color(0xFFC4A3AE),
+    accent = Color(0xFFF43F5E),
+    accentText = Color(0xFFFB7185),
+    accentDark = Color(0xFF9F1239),
+    segBg = Color(0xFF33202A),
+    segSel = Color(0xFFE11D48),
+    segSelText = Color(0xFFFFFFFF)
+)
+
+val AppThemeDarkColors: Map<AppTheme, ThemeColors> = mapOf(
+    AppTheme.EMBER to EmberColors,
+    AppTheme.MINT to MintDarkColors,
+    AppTheme.FOREST to ForestColors,
+    AppTheme.OCEAN to OceanColors,
+    AppTheme.BLUSH to BlushDarkColors
+)
+
+val AppThemeLightColors: Map<AppTheme, ThemeColors> = mapOf(
+    AppTheme.EMBER to EmberLightColors,
+    AppTheme.MINT to MintColors,
+    AppTheme.FOREST to ForestLightColors,
+    AppTheme.OCEAN to OceanLightColors,
+    AppTheme.BLUSH to BlushColors
+)
+
 object GGTheme {
     private var currentState = mutableStateOf(AppTheme.EMBER)
+    private var darkModeState = mutableStateOf(true)
+
+    var darkMode: Boolean
+        get() = darkModeState.value
+        set(value) {
+            darkModeState.value = value
+        }
+
+    fun setDarkMode(context: Context, value: Boolean) {
+        darkMode = value
+        SecurePrefs.prefs(context).edit()
+            .putBoolean("app_dark_mode", value).apply()
+    }
 
     var current: AppTheme
         get() = currentState.value
@@ -124,13 +232,26 @@ object GGTheme {
         }
 
     val colors: ThemeColors
-        get() = AppThemeColors[currentState.value] ?: EmberColors
+        get() = if (darkModeState.value) {
+            AppThemeDarkColors[currentState.value] ?: EmberColors
+        } else {
+            AppThemeLightColors[currentState.value] ?: EmberLightColors
+        }
 
     fun load(context: Context) {
-        val stored = SecurePrefs.prefs(context).getString("app_theme", null)
+        val prefs = SecurePrefs.prefs(context)
+        val stored = prefs.getString("app_theme", null)
         currentState.value = stored?.let { name ->
             runCatching { AppTheme.valueOf(name) }.getOrNull()
         } ?: AppTheme.EMBER
+        // Before the mode setting existed, Mint and Blush were the
+        // light themes, so default from the stored theme family.
+        darkModeState.value = if (prefs.contains("app_dark_mode")) {
+            prefs.getBoolean("app_dark_mode", true)
+        } else {
+            currentState.value != AppTheme.MINT &&
+                currentState.value != AppTheme.BLUSH
+        }
     }
 
     fun cycle(context: Context): AppTheme {
@@ -171,11 +292,25 @@ val LiveRed = Color(0xFFFF3B30)
 val LiveRedDark = Color(0xFFD92D20)
 
 val AppColors: ColorScheme
-    get() = darkColorScheme(
-        background = GGTheme.colors.bg,
-        surface = GGTheme.colors.cardBg,
-        onBackground = GGTheme.colors.textPrimary,
-        onSurface = GGTheme.colors.textPrimary,
-        primary = GGTheme.colors.accent,
-        onPrimary = Color.White
-    )
+    get() {
+        val c = GGTheme.colors
+        return if (GGTheme.darkMode) {
+            darkColorScheme(
+                background = c.bg,
+                surface = c.cardBg,
+                onBackground = c.textPrimary,
+                onSurface = c.textPrimary,
+                primary = c.accent,
+                onPrimary = Color.White
+            )
+        } else {
+            androidx.compose.material3.lightColorScheme(
+                background = c.bg,
+                surface = c.cardBg,
+                onBackground = c.textPrimary,
+                onSurface = c.textPrimary,
+                primary = c.accent,
+                onPrimary = Color.White
+            )
+        }
+    }
