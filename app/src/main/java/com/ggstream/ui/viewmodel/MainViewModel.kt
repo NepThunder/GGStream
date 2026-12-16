@@ -38,6 +38,7 @@ data class MainUiState(
     val ytChannel: ChatManager.ChannelInfo? = null,
     val overlayGranted: Boolean = false,
     val chatEnabled: Boolean = true,
+    val chatOpacity: Int = 52,
     val chatError: String? = null,
     val streamMode: String = StreamService.STREAM_MODE_YOUTUBE,
     val connectMethod: String = StreamService.CONNECT_YOUTUBE,
@@ -104,9 +105,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 streamMode = settings.savedStreamMode(),
                 connectMethod = settings.savedConnectMethod(),
                 audioSource = settings.savedAudioSource(),
+                chatOpacity = settings.savedChatOpacity(),
                 savedBroadcast = youTube.getSavedBroadcast()
             )
         }
+        ChatManager.setChatOpacity(settings.savedChatOpacity())
         handleOAuthRedirect(launchIntent)
         if (youTube.isSignedIn() && youTube.channel.value == null) {
             verifyChatAccess()
@@ -290,6 +293,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(chatEnabled = enabled) }
         settings.saveChatEnabled(enabled)
         stream.setChatEnabled(enabled)
+    }
+
+    fun setChatOpacity(percent: Int) {
+        val value = percent.coerceIn(0, 100)
+        _uiState.update { it.copy(chatOpacity = value) }
+        settings.saveChatOpacity(value)
+        ChatManager.setChatOpacity(value)
     }
 
     fun setShowLivestreamSetup(show: Boolean) {

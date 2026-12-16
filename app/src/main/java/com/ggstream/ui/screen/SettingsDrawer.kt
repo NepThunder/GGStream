@@ -1,0 +1,154 @@
+package com.ggstream.ui.screen
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ggstream.AccentRed
+import com.ggstream.TextPrimary
+import com.ggstream.TextSecondary
+
+@Composable
+fun SettingsDrawer(
+    chatOpacity: Int,
+    onChatOpacityChange: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .statusBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 20.dp)
+    ) {
+        Text(
+            text = "Settings",
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+            color = TextPrimary
+        )
+        Spacer(Modifier.height(24.dp))
+        Text(
+            text = "CHAT",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = TextSecondary
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Background opacity",
+                fontSize = 15.sp,
+                color = TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "$chatOpacity%",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = AccentRed
+            )
+        }
+        Slider(
+            value = chatOpacity.toFloat(),
+            onValueChange = { onChatOpacityChange(it.toInt()) },
+            valueRange = 0f..100f,
+            colors = SliderDefaults.colors(
+                thumbColor = AccentRed,
+                activeTrackColor = AccentRed,
+                inactiveTrackColor = TextSecondary.copy(alpha = 0.3f)
+            )
+        )
+        Text(
+            text = "Lower is more see-through over your game. " +
+                "Applies to the chat panel and the minimized bubble, " +
+                "and takes effect right away, even while live.",
+            fontSize = 13.sp,
+            color = TextSecondary
+        )
+        Spacer(Modifier.height(16.dp))
+        ChatOpacityPreview(chatOpacity)
+    }
+}
+
+@Composable
+private fun ChatOpacityPreview(opacityPercent: Int) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF24382A), Color(0xFF3A2F1D), Color(0xFF1A1A24))
+                ),
+                RoundedCornerShape(16.dp)
+            )
+            .padding(14.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.82f)
+                .align(Alignment.CenterEnd)
+                .background(
+                    Color.Black.copy(alpha = opacityPercent / 100f),
+                    RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .background(Color(0xFFFF3B30), CircleShape)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "128 watching",
+                    fontSize = 11.sp,
+                    color = Color(0xFFE5E5E5)
+                )
+            }
+            PreviewLine("RohanPlays", Color(0xFFC084FC), "that lord steal was clean")
+            PreviewLine("NepThunder", Color(0xFFFF6B61), "one more win for mythic")
+            PreviewLine("Sita", Color(0xFF4ADE80), "gg wp, next match ranked?")
+        }
+    }
+}
+
+@Composable
+private fun PreviewLine(name: String, nameColor: Color, message: String) {
+    Text(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = nameColor, fontWeight = FontWeight.Bold)) {
+                append(name)
+            }
+            append(": $message")
+        },
+        fontSize = 13.sp,
+        color = Color.White
+    )
+}

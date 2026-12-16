@@ -19,6 +19,12 @@ class SettingsRepository(context: Context) {
 
     fun savedChatEnabled(): Boolean = prefs.getBoolean("chat_overlay_enabled", true)
 
+    fun savedChatOpacity(): Int = prefs.getInt("chat_opacity", 52)
+
+    fun saveChatOpacity(percent: Int) {
+        prefs.edit().putInt("chat_opacity", percent.coerceIn(0, 100)).apply()
+    }
+
     fun savedStreamMode(): String {
         val stored = prefs.getString("stream_mode", null)
         // The old RTMP mode now lives under the YouTube tab, and
