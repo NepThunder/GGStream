@@ -49,9 +49,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Diagnostics disabled 2026-12-01 (main-thread overhead check).
-        // Uncomment to re-enable the always-on crash/ANR reporter.
-        // Diagnostics.init(this)
+        Diagnostics.init(this)
         lifecycleScope.launch {
             mainViewModel.events.collect { event ->
                 when (event) {
