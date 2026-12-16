@@ -1540,6 +1540,7 @@ data class TargetStats (
     var `droppedPackets`: kotlin.ULong, 
     var `reconnectAttempts`: kotlin.UInt, 
     var `targetBitrateKbps`: kotlin.UInt, 
+    var `queuePackets`: kotlin.UInt, 
     var `lastError`: kotlin.String
 ) {
     
@@ -1558,6 +1559,7 @@ public object FfiConverterTypeTargetStats: FfiConverterRustBuffer<TargetStats> {
             FfiConverterULong.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
             FfiConverterString.read(buf),
         )
     }
@@ -1569,6 +1571,7 @@ public object FfiConverterTypeTargetStats: FfiConverterRustBuffer<TargetStats> {
             FfiConverterULong.allocationSize(value.`droppedPackets`) +
             FfiConverterUInt.allocationSize(value.`reconnectAttempts`) +
             FfiConverterUInt.allocationSize(value.`targetBitrateKbps`) +
+            FfiConverterUInt.allocationSize(value.`queuePackets`) +
             FfiConverterString.allocationSize(value.`lastError`)
     )
 
@@ -1579,6 +1582,7 @@ public object FfiConverterTypeTargetStats: FfiConverterRustBuffer<TargetStats> {
             FfiConverterULong.write(value.`droppedPackets`, buf)
             FfiConverterUInt.write(value.`reconnectAttempts`, buf)
             FfiConverterUInt.write(value.`targetBitrateKbps`, buf)
+            FfiConverterUInt.write(value.`queuePackets`, buf)
             FfiConverterString.write(value.`lastError`, buf)
     }
 }
