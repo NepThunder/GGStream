@@ -61,11 +61,17 @@ fun LiveStreamScreen(
     val recording = serviceState.isRecording
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val menuFraction by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (drawerState.targetValue == DrawerValue.Open) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(300),
-        label = "menuIcon"
-    )
+    // Follow the drawer itself, including mid-drag: offset runs
+    // from -drawerWidth (closed) to 0 (open).
+    val drawerWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        320.dp.toPx()
+    }
+    val drawerOffset = drawerState.currentOffset
+    val menuFraction = if (drawerOffset.isNaN()) {
+        if (drawerState.isOpen) 1f else 0f
+    } else {
+        (1f + drawerOffset / drawerWidthPx).coerceIn(0f, 1f)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
