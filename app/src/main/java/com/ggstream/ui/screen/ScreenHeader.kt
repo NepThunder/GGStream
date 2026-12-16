@@ -33,13 +33,13 @@ fun ScreenHeader(
     onCycleTheme: () -> Unit,
     onOpenMenu: () -> Unit
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    Box(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier
+                .align(Alignment.CenterStart)
                 .clickable { onOpenMenu() }
                 .padding(horizontal = 4.dp, vertical = 10.dp)
         ) {
@@ -52,10 +52,10 @@ fun ScreenHeader(
                 )
             }
         }
-        Spacer(Modifier.width(12.dp))
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
+                .align(Alignment.Center)
                 .background(AccentRed, RoundedCornerShape(10.dp))
                 .clickable { onCycleTheme() }
                 .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -67,49 +67,52 @@ fun ScreenHeader(
                 color = Color.White
             )
         }
-        Spacer(Modifier.weight(1f))
-        if (live) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .background(LiveRed.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                PulsingDot()
-                Spacer(Modifier.width(6.dp))
+        Box(
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            if (live) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .background(LiveRed.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    PulsingDot()
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "LIVE",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = LiveRed
+                    )
+                }
+            } else if (recording) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .background(LiveRed.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    PulsingDot()
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "REC",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = LiveRed
+                    )
+                }
+            } else {
                 Text(
-                    text = "LIVE",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = LiveRed
+                    text = "YouTube",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = TextSecondary,
+                    modifier = Modifier
+                        .background(CardBg, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
-        } else if (recording) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .background(LiveRed.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                PulsingDot()
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "REC",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = LiveRed
-                )
-            }
-        } else {
-            Text(
-                text = "YouTube",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = TextSecondary,
-                modifier = Modifier
-                    .background(CardBg, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            )
         }
     }
 }
