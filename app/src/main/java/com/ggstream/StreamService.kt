@@ -328,9 +328,7 @@ class StreamService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        // Diagnostics disabled 2026-12-01 (main-thread overhead check).
-        // Uncomment to re-enable the always-on crash/ANR reporter.
-        // Diagnostics.init(this)
+        Diagnostics.init(this)
         createNotificationChannel()
     }
 
@@ -769,6 +767,12 @@ class StreamService : Service() {
         adaptLastBytes = bytes
         adaptLastDropped = dropped
         adaptLastTickMs = now
+        Diagnostics.logEvent(
+            "tick yt=${stats.youtube.state.name} queue=$queue br=$adaptCurrentKbps " +
+                "sendRate=$sendRateKbps vPushed=${videoFramesPushed.get()} " +
+                "vSent=${stats.youtube.videoFramesSent} dropped=$dropped " +
+                "reconnects=${stats.youtube.reconnectAttempts}"
+        )
         // Let the connection settle and the first keyframes flush
         // before judging the network.
         if (now - adaptStartedAtMs < 6000) return
@@ -808,6 +812,10 @@ class StreamService : Service() {
             "ADAPT bitrate $adaptCurrentKbps -> $targetKbps Kbps " +
                 "(queue=$queue sendRate=$sendRateKbps ceiling=$adaptCeilingKbps)"
         )
+        Diagnostics.logEvent(
+            "ADAPT bitrate $adaptCurrentKbps -> $targetKbps Kbps " +
+                "(queue=$queue sendRate=$sendRateKbps ceiling=$adaptCeilingKbps)"
+        )
         adaptCurrentKbps = targetKbps
         youtubeEncoder?.setBitrateKbps(targetKbps)
     }
@@ -830,10 +838,9 @@ class StreamService : Service() {
         adaptCooldownTicks = 0
         adaptStartedAtMs = SystemClock.elapsedRealtime()
         updateState { it.copy(quality = qualityName, orientation = orientation) }
-        // Diagnostics disabled 2026-12-01. Uncomment to re-enable.
-        // Diagnostics.currentMode = "streaming"
-        // Diagnostics.currentDetail = "$qualityName ${quality.width}x${quality.height}@${quality.fps} ${quality.bitrateKbps}kbps"
-        // Diagnostics.logEvent("stream started: $qualityName ${quality.width}x${quality.height}@${quality.fps} ${quality.bitrateKbps}kbps")
+        Diagnostics.currentMode = "streaming"
+        Diagnostics.currentDetail = "$qualityName ${quality.width}x${quality.height}@${quality.fps} ${quality.bitrateKbps}kbps"
+        Diagnostics.logEvent("stream started: $qualityName ${quality.width}x${quality.height}@${quality.fps} ceiling=${quality.bitrateKbps}kbps orientation=$orientation source=$source")
         try {
             if (!loadNativeLib()) {
                 stopStreaming()
@@ -1040,10 +1047,9 @@ class StreamService : Service() {
             label = "${width}×${height} @ ${fps}fps"
         )
         updateState { it.copy(quality = "${resolution}_${fps}") }
-        // Diagnostics disabled 2026-12-01. Uncomment to re-enable.
-        // Diagnostics.currentMode = "recording"
-        // Diagnostics.currentDetail = "${width}x${height}@${fps} ${bitrateKbps}kbps $codec"
-        // Diagnostics.logEvent("recording started: ${width}x${height}@${fps} ${bitrateKbps}kbps $codec")
+        Diagnostics.currentMode = "recording"
+        Diagnostics.currentDetail = "${width}x${height}@${fps} ${bitrateKbps}kbps $codec"
+        Diagnostics.logEvent("recording started: ${width}x${height}@${fps} ${bitrateKbps}kbps $codec")
         try {
             if (!loadNativeLib()) {
                 stopStreaming()
@@ -1610,10 +1616,9 @@ class StreamService : Service() {
     }
 
     private fun stopStreaming() {
-        // Diagnostics disabled 2026-12-01. Uncomment to re-enable.
-        // Diagnostics.logEvent("stopped (was ${Diagnostics.currentMode})")
-        // Diagnostics.currentMode = "idle"
-        // Diagnostics.currentDetail = ""
+        Diagnostics.logEvent("stopped (was ${Diagnostics.currentMode})")
+        Diagnostics.currentMode = "idle"
+        Diagnostics.currentDetail = ""
         adaptiveJob?.cancel()
         adaptiveJob = null
         restoreNormalCapture()
