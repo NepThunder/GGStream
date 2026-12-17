@@ -226,6 +226,11 @@ class StreamService : Service() {
     private var adaptLastQueue = 0
     private var adaptSendRateEwmaKbps = 0
     private var adaptStartedAtMs = 0L
+    // Congestion memory: bitrate level that recently congested.
+    // Climbing stops here and probes upward slowly instead of
+    // jumping straight back to the ceiling that just failed.
+    private var adaptLearnedCapKbps = 0
+    private var adaptLearnedCapAtMs = 0L
     private var audioEncoder: AudioEncoder? = null
     private var camera: CameraCapture? = null
     private var mediaProjection: MediaProjection? = null
@@ -802,6 +807,16 @@ class StreamService : Service() {
                     .coerceAtLeast(floor)
                 val target = minOf(adaptCurrentKbps * 75 / 100, byCapacity)
                     .coerceIn(floor, adaptCeilingKbps)
+                // Remember where congestion happened, but only when
+                // data was actually flowing. A dead uplink teaches
+                // nothing about the sustainable bitrate.
+                if (sendRateKbps > 1000) {
+                    val learned = (adaptCurrentKbps * 85 / 100)
+                        .coerceIn(floor, adaptCeilingKbps)
+                    adaptLearnedCapKbps = if (adaptLearnedCapKbps == 0) learned
+                        else minOf(adaptLearnedCapKbps, learned)
+                    adaptLearnedCapAtMs = now
+                }
                 applyAdaptedBitrate(target, queue, sendRateKbps)
                 adaptCooldownTicks = 3
                 adaptCutCooldownTicks = 2
@@ -810,9 +825,28 @@ class StreamService : Service() {
                 if (adaptCooldownTicks > 0) {
                     adaptCooldownTicks--
                 } else {
-                    val step = maxOf(250, adaptCurrentKbps / 6)
-                    val target = minOf(adaptCeilingKbps, adaptCurrentKbps + step)
-                    applyAdaptedBitrate(target, queue, sendRateKbps)
+                    // Decay the learned cap upward over time so a
+                    // genuinely improved connection recovers: about
+                    // 5 percent per minute of clean streaming.
+                    if (adaptLearnedCapKbps in 1 until adaptCeilingKbps &&
+                        now - adaptLearnedCapAtMs > 60000
+                    ) {
+                        adaptLearnedCapKbps = minOf(
+                            adaptCeilingKbps,
+                            adaptLearnedCapKbps * 105 / 100 + 100
+                        )
+                        adaptLearnedCapAtMs = now
+                    }
+                    val climbCeiling = if (adaptLearnedCapKbps > 0) {
+                        minOf(adaptCeilingKbps, adaptLearnedCapKbps)
+                    } else {
+                        adaptCeilingKbps
+                    }
+                    if (adaptCurrentKbps < climbCeiling) {
+                        val step = maxOf(250, adaptCurrentKbps / 6)
+                        val target = minOf(climbCeiling, adaptCurrentKbps + step)
+                        applyAdaptedBitrate(target, queue, sendRateKbps)
+                    }
                 }
             }
         }
@@ -827,7 +861,8 @@ class StreamService : Service() {
         )
         Diagnostics.logEvent(
             "ADAPT bitrate $adaptCurrentKbps -> $targetKbps Kbps " +
-                "(queue=$queue sendRate=$sendRateKbps ceiling=$adaptCeilingKbps)"
+                "(queue=$queue sendRate=$sendRateKbps ceiling=$adaptCeilingKbps " +
+                "learnedCap=$adaptLearnedCapKbps)"
         )
         adaptCurrentKbps = targetKbps
         youtubeEncoder?.setBitrateKbps(targetKbps)
@@ -852,6 +887,8 @@ class StreamService : Service() {
         adaptCutCooldownTicks = 0
         adaptLastQueue = 0
         adaptSendRateEwmaKbps = 0
+        adaptLearnedCapKbps = 0
+        adaptLearnedCapAtMs = 0L
         adaptStartedAtMs = SystemClock.elapsedRealtime()
         updateState { it.copy(quality = qualityName, orientation = orientation) }
         Diagnostics.currentMode = "streaming"
