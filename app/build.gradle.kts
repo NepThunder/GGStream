@@ -14,6 +14,22 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
+        // OAuth client secret lives only in local.properties
+        // (gitignored) on the build machine, never in source.
+        // Google flagged the previously committed secret as
+        // publicly exposed; it must be rotated in Cloud Console
+        // and the new value placed in local.properties as
+        // youtubeClientSecret=<value>
+        val localProps = java.util.Properties()
+        val localFile = rootProject.file("local.properties")
+        if (localFile.exists()) {
+            localFile.inputStream().use { localProps.load(it) }
+        }
+        buildConfigField(
+            "String",
+            "YOUTUBE_CLIENT_SECRET",
+            "\"" + (localProps.getProperty("youtubeClientSecret") ?: "") + "\""
+        )
         // Universal APK: package both 32-bit (armeabi-v7a) and 64-bit
         // (arm64-v8a) native libs, so one APK installs on either. The
         // APK is bigger, but Android loads only the libs matching the
@@ -78,6 +94,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

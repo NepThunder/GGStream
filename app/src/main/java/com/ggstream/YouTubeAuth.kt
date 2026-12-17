@@ -12,7 +12,8 @@ import java.security.SecureRandom
 object YouTubeAuth {
     const val YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube"
     const val WEB_CLIENT_ID = "893961633556-9m1i45v6r47q0lp7vdk0id8cmsc9js67.apps.googleusercontent.com"
-    private const val WEB_CLIENT_SECRET = "REMOVED_SECRET"
+    private val WEB_CLIENT_SECRET: String
+        get() = BuildConfig.YOUTUBE_CLIENT_SECRET
     const val REDIRECT_URI = "https://ggstream.netlify.app/oauth2callback"
     private const val AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 
