@@ -796,7 +796,9 @@ class StreamService : Service() {
         // before judging the network.
         if (now - adaptStartedAtMs < 6000) return
         if (stats.youtube.state != ConnectionState.LIVE) return
-        val floor = 500
+        // 1500 keeps a watchable picture through a bad patch;
+        // below that the stream is mush either way.
+        val floor = minOf(1500, adaptCeilingKbps)
         val congested = dropsDelta > 0 || (queue > 300 && queueGrowing)
         when {
             congested && (dropsDelta > 0 || adaptCutCooldownTicks == 0) -> {
@@ -810,9 +812,23 @@ class StreamService : Service() {
                 // Remember where congestion happened, but only when
                 // data was actually flowing. A dead uplink teaches
                 // nothing about the sustainable bitrate.
-                if (sendRateKbps > 1000) {
-                    val learned = (adaptCurrentKbps * 85 / 100)
-                        .coerceIn(floor, adaptCeilingKbps)
+                // Only learn from a cut near the level we were
+                // aiming for. Follow-up cuts while a queue drains
+                // start far below capacity and would teach a
+                // falsely low cap. Never learn below the measured
+                // send-rate capacity either.
+                val aimKbps = if (adaptLearnedCapKbps > 0) {
+                    minOf(adaptCeilingKbps, adaptLearnedCapKbps)
+                } else {
+                    adaptCeilingKbps
+                }
+                if (sendRateKbps > 1000 &&
+                    adaptCurrentKbps >= aimKbps * 90 / 100
+                ) {
+                    val learned = maxOf(
+                        adaptCurrentKbps * 85 / 100,
+                        adaptSendRateEwmaKbps * 95 / 100
+                    ).coerceIn(floor, adaptCeilingKbps)
                     adaptLearnedCapKbps = if (adaptLearnedCapKbps == 0) learned
                         else minOf(adaptLearnedCapKbps, learned)
                     adaptLearnedCapAtMs = now
@@ -828,13 +844,21 @@ class StreamService : Service() {
                     // Decay the learned cap upward over time so a
                     // genuinely improved connection recovers: about
                     // 5 percent per minute of clean streaming.
+                    // Faster decay while the connection is clearly
+                    // keeping up (empty queue, send rate near the
+                    // current bitrate): 10 percent every 20 seconds
+                    // instead of 5 percent per minute.
+                    val keepingUp = sendRateKbps >= adaptCurrentKbps * 90 / 100
+                    val decayMs = if (keepingUp) 20000 else 60000
                     if (adaptLearnedCapKbps in 1 until adaptCeilingKbps &&
-                        now - adaptLearnedCapAtMs > 60000
+                        now - adaptLearnedCapAtMs > decayMs
                     ) {
-                        adaptLearnedCapKbps = minOf(
-                            adaptCeilingKbps,
+                        val grown = if (keepingUp) {
+                            adaptLearnedCapKbps * 110 / 100 + 100
+                        } else {
                             adaptLearnedCapKbps * 105 / 100 + 100
-                        )
+                        }
+                        adaptLearnedCapKbps = minOf(adaptCeilingKbps, grown)
                         adaptLearnedCapAtMs = now
                     }
                     val climbCeiling = if (adaptLearnedCapKbps > 0) {
