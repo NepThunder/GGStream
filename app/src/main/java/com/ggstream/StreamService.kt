@@ -825,9 +825,15 @@ class StreamService : Service() {
                 if (sendRateKbps > 1000 &&
                     adaptCurrentKbps >= aimKbps * 90 / 100
                 ) {
-                    val learned = maxOf(
+                    // The sustainable level is near the measured
+                    // send rate, not 85 percent of a ceiling that
+                    // may be far above capacity.
+                    val learned = minOf(
                         adaptCurrentKbps * 85 / 100,
-                        adaptSendRateEwmaKbps * 95 / 100
+                        maxOf(
+                            adaptSendRateEwmaKbps * 105 / 100,
+                            floor
+                        )
                     ).coerceIn(floor, adaptCeilingKbps)
                     adaptLearnedCapKbps = if (adaptLearnedCapKbps == 0) learned
                         else minOf(adaptLearnedCapKbps, learned)
@@ -835,7 +841,7 @@ class StreamService : Service() {
                 }
                 applyAdaptedBitrate(target, queue, sendRateKbps)
                 adaptCooldownTicks = 3
-                adaptCutCooldownTicks = 2
+                adaptCutCooldownTicks = 4
             }
             queue < 80 && adaptCurrentKbps < adaptCeilingKbps -> {
                 if (adaptCooldownTicks > 0) {
@@ -848,17 +854,21 @@ class StreamService : Service() {
                     // keeping up (empty queue, send rate near the
                     // current bitrate): 10 percent every 20 seconds
                     // instead of 5 percent per minute.
+                    // Decay only once actually streaming at the cap
+                    // and keeping up there. Decaying during the
+                    // climb back up just returns to the ceiling
+                    // that failed.
+                    val atCap = adaptLearnedCapKbps > 0 &&
+                        adaptCurrentKbps >= adaptLearnedCapKbps * 95 / 100
                     val keepingUp = sendRateKbps >= adaptCurrentKbps * 90 / 100
-                    val decayMs = if (keepingUp) 20000 else 60000
-                    if (adaptLearnedCapKbps in 1 until adaptCeilingKbps &&
-                        now - adaptLearnedCapAtMs > decayMs
+                    if (atCap && keepingUp &&
+                        adaptLearnedCapKbps < adaptCeilingKbps &&
+                        now - adaptLearnedCapAtMs > 60000
                     ) {
-                        val grown = if (keepingUp) {
-                            adaptLearnedCapKbps * 110 / 100 + 100
-                        } else {
+                        adaptLearnedCapKbps = minOf(
+                            adaptCeilingKbps,
                             adaptLearnedCapKbps * 105 / 100 + 100
-                        }
-                        adaptLearnedCapKbps = minOf(adaptCeilingKbps, grown)
+                        )
                         adaptLearnedCapAtMs = now
                     }
                     val climbCeiling = if (adaptLearnedCapKbps > 0) {
@@ -867,7 +877,11 @@ class StreamService : Service() {
                         adaptCeilingKbps
                     }
                     if (adaptCurrentKbps < climbCeiling) {
-                        val step = maxOf(250, adaptCurrentKbps / 6)
+                        val step = if (adaptCurrentKbps >= climbCeiling * 80 / 100) {
+                            250
+                        } else {
+                            maxOf(250, adaptCurrentKbps / 10)
+                        }
                         val target = minOf(climbCeiling, adaptCurrentKbps + step)
                         applyAdaptedBitrate(target, queue, sendRateKbps)
                     }
