@@ -95,15 +95,27 @@ fun LiveStreamScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ScreenHeader(
-            live = live,
-            recording = recording,
-            onCycleTheme = { mainViewModel.cycleTheme() }
-        )
+        // Fixed header: hamburger, GGStream and the status pill
+        // stay put while the content below scrolls.
+        Box(
+            modifier = Modifier.padding(
+                start = 20.dp, end = 20.dp, top = 24.dp, bottom = 12.dp
+            )
+        ) {
+            ScreenHeader(
+                live = live,
+                recording = recording,
+                onCycleTheme = { mainViewModel.cycleTheme() }
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
 
         Row(
             modifier = Modifier
@@ -189,6 +201,7 @@ fun LiveStreamScreen(
                 color = AccentText,
                 modifier = Modifier.clickable { mainViewModel.openLegalPage("/privacy") }
             )
+        }
         }
     }
     }
