@@ -37,7 +37,7 @@ object Diagnostics {
     private const val TAG = "Diagnostics"
     private const val ANR_THRESHOLD_MS = 5000L
     private const val WATCHDOG_INTERVAL_MS = 1000L
-    private const val MAX_EVENT_LOG_BYTES = 200 * 1024L
+    private const val MAX_EVENT_LOG_BYTES = 1024 * 1024L
 
     @Volatile var currentMode: String = "idle"
     @Volatile var currentDetail: String = ""
@@ -109,7 +109,11 @@ object Diagnostics {
             val dir = reportDir() ?: return
             val log = File(dir, "events.log")
             if (log.exists() && log.length() > MAX_EVENT_LOG_BYTES) {
-                log.delete()
+                // Rotate instead of deleting, so the previous
+                // stretch of log survives for diagnosis.
+                val old = File(dir, "events-old.log")
+                old.delete()
+                log.renameTo(old)
             }
             log.appendText("${timestamp()} [$currentMode] $event\n")
         } catch (_: Exception) {
